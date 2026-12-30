@@ -17,6 +17,7 @@ final class AppModel {
     @ObservationIgnored private let hotkey: HotkeyMonitor
     @ObservationIgnored private let inserter = TextInserter()
     @ObservationIgnored private var hotkeyRunning = false
+    @ObservationIgnored private var lastPhase = DictationController.Phase.idle
     @ObservationIgnored var onStateChange: () -> Void = {}
 
     let languages: LanguageStore
@@ -139,11 +140,18 @@ final class AppModel {
         let phase = withObservationTracking { controller.phase } onChange: { [weak self] in
             Task { @MainActor in self?.watchPhase() }
         }
+        if settings.playsSounds, phase != lastPhase {
+            if phase == .recording { NSSound(named: "Tink")?.play() }
+            if lastPhase == .recording { NSSound(named: "Pop")?.play() }
+        }
+        lastPhase = phase
         indicator.show(phase, languageCode: settings.usedLanguages.count > 1 ? language.shortCode : nil)
         onStateChange()
     }
 
     // MARK: - Settings
+
+    func holdKeyChanged() { hotkey.setKey(settings.holdKey) }
 
     /// Returns false, and keeps the old shortcut, when the new one is already taken.
     func setLanguageShortcut(_ shortcut: KeyShortcut?) -> Bool {
@@ -176,7 +184,11 @@ final class AppModel {
         if permissions.accessibility, !hotkeyRunning {
             hotkeyRunning = true
             Task {
-                if await !hotkey.start() { hotkeyRunning = false }
+                guard await !hotkey.start() else { return }
+                // Right after access is granted the first attempt can still fail.
+                hotkeyRunning = false
+                try? await Task.sleep(for: .seconds(1))
+                permissionsChanged()
             }
         } else if !permissions.accessibility, hotkeyRunning {
             hotkeyRunning = false

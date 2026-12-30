@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 /// What one dictation needs to know, fixed at the moment the key goes down.
 public struct DictationPlan: Sendable {
@@ -62,9 +63,10 @@ public final class DictationController {
     public var phase: Phase { isRecording ? .recording : unfinished > 0 ? .processing : .idle }
     /// In memory only.
     public private(set) var lastTranscript: String?
-    /// How long the last dictation took from key release until its text was sent to the app.
-    public private(set) var lastDelay: Duration?
     public var onNotice: @MainActor (Notice) -> Void = { _ in }
+
+    /// Durations only. Never what was said.
+    private static let timing = Logger(subsystem: "local.wordflow", category: "timing")
 
     private let recorder: any AudioRecording
     private let engine: any SpeechEngine
@@ -110,11 +112,13 @@ public final class DictationController {
         case .failure(let notice): return onNotice(notice)
         case .success(let value): plan = value
         }
+        let pressed = ContinuousClock.now
         if await surroundings.isSecure() { return onNotice(.secure) }
         current = plan
         isRecording = true
         do {
             try await recorder.start(device: plan.microphone)
+            Self.timing.info("microphone on after \(Self.milliseconds(since: pressed)) ms")
         } catch {
             endRecording()
             onNotice(error as? RecorderError == .noMicrophone ? .noMicrophone : .microphoneFailed)
@@ -147,7 +151,11 @@ public final class DictationController {
         lastInsertion = Task {
             await recognition.value
             await previousInsertion?.value
-            if let text { await self.insert(text, plan, released) }
+            if let text {
+                let seconds = Double(samples.count) / 16_000
+                Self.timing.info("\(seconds, format: .fixed(precision: 1)) s of speech ready after \(Self.milliseconds(since: released)) ms")
+                await self.insert(text, plan)
+            }
             unfinished -= 1
         }
         endRecording()
@@ -162,17 +170,20 @@ public final class DictationController {
         }
     }
 
-    private func insert(_ text: String, _ plan: DictationPlan, _ released: ContinuousClock.Instant) async {
+    private func insert(_ text: String, _ plan: DictationPlan) async {
         guard !text.isEmpty else { return onNotice(.noSpeech) }
         lastTranscript = text
         let method = surroundings.method()
         guard method != .off else { return onNotice(.notInserted) }
-        lastDelay = ContinuousClock.now - released
         switch await inserter.insert(text, language: plan.language, method: method) {
         case .inserted: break
         case .secure: onNotice(.secure)
         case .ignored: onNotice(.notInserted)
         }
+    }
+
+    private static func milliseconds(since start: ContinuousClock.Instant) -> Int {
+        Int((ContinuousClock.now - start) / .milliseconds(1))
     }
 
     /// Runs engine work strictly one after another.

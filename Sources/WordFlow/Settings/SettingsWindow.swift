@@ -20,7 +20,11 @@ final class SettingsWindow {
     func make() -> NSWindow {
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
+        tabs.addTabViewItem(tab("General", "gearshape", GeneralView(model: model)))
         tabs.addTabViewItem(tab("Languages", "globe", LanguagesView(model: model)))
+        tabs.addTabViewItem(tab("Words", "character.book.closed", WordsView(model: model)))
+        tabs.addTabViewItem(tab("Apps", "square.grid.2x2", AppsView(model: model)))
+        tabs.addTabViewItem(tab("About", "info.circle", AboutView()))
         let window = NSWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
         window.toolbarStyle = .preference

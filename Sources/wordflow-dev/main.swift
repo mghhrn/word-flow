@@ -3,7 +3,7 @@
 //   wordflow-dev record                 record the test clips into recordings/
 //   wordflow-dev compare [folder]       words lost by each way of feeding the engine
 //   wordflow-dev bench [file.wav]       time per recognition, 4 threads against 8
-//   wordflow-dev transcribe file.wav [language] [model.tzf]
+//   wordflow-dev transcribe file.wav [language] [model.tzf] [words...]
 //   wordflow-dev install pack folder    downloads a pack for real and loads it
 import AVFAudio
 import Foundation
@@ -174,7 +174,7 @@ case "transcribe" where arguments.count > 1:
     let model = arguments.count > 3 ? SpeechModel(id: "custom", file: URL(filePath: arguments[3]), codes: [language]) : english
     let engine = TinyASREngine(vad: vad)
     try await engine.load(model)
-    print(try await engine.transcribe(readWav(URL(filePath: arguments[1])), language: language, words: []))
+    print(try await engine.transcribe(readWav(URL(filePath: arguments[1])), language: language, words: Array(arguments.dropFirst(4))))
 case "install" where arguments.count > 2: try await install(arguments[1], into: URL(filePath: arguments[2]))
 default: print("usage: wordflow-dev record | compare [folder] | bench [file.wav] | transcribe file.wav [language] [model.tzf] | install pack folder")
 }

@@ -10,8 +10,17 @@ enum Screenshots {
         ProcessInfo.processInfo.environment["WORDFLOW_SCREENSHOTS"].map { URL(filePath: $0) }
     }
 
+    static let emptyDefaults: UserDefaults = {
+        let defaults = UserDefaults(suiteName: "local.wordflow.screenshots")!
+        defaults.removePersistentDomain(forName: "local.wordflow.screenshots")
+        return defaults
+    }()
+
     static func run(_ model: AppModel, to folder: URL) async {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // Example content, never saved: the app is given its own empty settings for this.
+        model.settings.words = ["Kubernetes", "TinyASR", "Zapformer"]
+        model.settings.appMethods = ["com.apple.Terminal": .type, "com.apple.TextEdit": .paste, "com.apple.Passwords": .off]
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             NSApp.appearance = NSAppearance(named: appearance)
             for granted in [false, true] {
@@ -48,6 +57,11 @@ enum Screenshots {
             try? await Task.sleep(for: .milliseconds(600))
             save([window], folder.appending(path: "settings-\(item.label.lowercased())-\(appearance).png"))
         }
+        tabs.selectedTabViewItemIndex = 0
+        model.settings.holdKey = .fn
+        try? await Task.sleep(for: .milliseconds(600))
+        save([window], folder.appending(path: "settings-general-fn-\(appearance).png"))
+        model.settings.holdKey = .rightCommand
         window.close()
     }
 

@@ -1,9 +1,14 @@
 import AppKit
 import SwiftUI
+import WordFlowCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    #if DEBUG
+    private let model = AppModel(settings: Screenshots.folder == nil ? AppSettings() : AppSettings(defaults: Screenshots.emptyDefaults))
+    #else
     private let model = AppModel()
+    #endif
     private var statusItem: StatusItem!
     private var setupWindow: NSWindow?
     private lazy var settingsWindow = SettingsWindow(model: model)
