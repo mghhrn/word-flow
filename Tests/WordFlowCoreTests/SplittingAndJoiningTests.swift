@@ -1,0 +1,95 @@
+import Foundation
+import Testing
+@testable import WordFlowCore
+
+/// Builds recordings out of "speech" (a loud tone) and room noise.
+private func audio(_ parts: [(speech: Bool, seconds: Double)], voice: Float = 0.1, noise: Float = 0.001) -> [Float] {
+    var generator = SystemRandomNumberGenerator()
+    return parts.flatMap { part in
+        (0..<Int(part.seconds * 16_000)).map { i in
+            let hiss = Float.random(in: -noise...noise, using: &generator)
+            return part.speech ? hiss + voice * sin(Float(i) * 0.08) : hiss
+        }
+    }
+}
+
+struct PauseSplitterTests {
+    @Test func cutsAtPausesOnly() {
+        let pieces = PauseSplitter.pieces(audio([(true, 1), (false, 0.2), (true, 1), (false, 0.5), (true, 1)]))
+        #expect(pieces.count == 2)
+        #expect(abs(pieces[0].upperBound - Int(2.44 * 16_000)) < 800)
+    }
+
+    @Test func piecesAreOrderedAndNeverOverlap() {
+        let samples = audio([(false, 0.5), (true, 0.6), (false, 0.33), (true, 0.6), (false, 2), (true, 0.6), (false, 1)])
+        let pieces = PauseSplitter.pieces(samples)
+        #expect(pieces.count == 3)
+        for (a, b) in zip(pieces, pieces.dropFirst()) { #expect(a.upperBound <= b.lowerBound) }
+        #expect(pieces.allSatisfy { $0.lowerBound >= 0 && $0.upperBound <= samples.count && !$0.isEmpty })
+    }
+
+    @Test func keepsSpeechThatStartsAndEndsAbruptly() {
+        let samples = audio([(true, 1), (false, 0.6), (true, 1)])
+        let pieces = PauseSplitter.pieces(samples)
+        #expect(pieces.first?.lowerBound == 0)
+        #expect(pieces.last?.upperBound == samples.count)
+    }
+
+    @Test func shortBurstJoinsItsNeighbour() {
+        let pieces = PauseSplitter.pieces(audio([(true, 1), (false, 0.4), (true, 0.1), (false, 1), (true, 1)]))
+        #expect(pieces.count == 2)
+        #expect(pieces[0].upperBound >= Int(1.5 * 16_000))
+    }
+
+    @Test func loneShortWordIsKept() {
+        #expect(PauseSplitter.pieces(audio([(false, 0.5), (true, 0.12), (false, 0.5)])).count == 1)
+    }
+
+    @Test func quietVoiceIsStillSpeech() {
+        #expect(PauseSplitter.pieces(audio([(false, 0.5), (true, 1), (false, 0.5), (true, 1)], voice: 0.006, noise: 0.0004)).count == 2)
+    }
+
+    @Test func silenceAndEmptyGiveNothing() {
+        #expect(PauseSplitter.pieces([]).isEmpty)
+        #expect(PauseSplitter.pieces([Float](repeating: 0, count: 16_000)).isEmpty)
+        #expect(PauseSplitter.pieces(audio([(false, 2)], noise: 0.0005)).isEmpty)
+    }
+}
+
+struct TranscriptJoinerTests {
+    private func words(_ list: [(String, Bool)]) -> [RecognizedWord] { list.map { RecognizedWord(text: $0.0, join: $0.1) } }
+
+    @Test func spacedLanguages() {
+        #expect(TranscriptJoiner.join(["Hello there.", "", "  How are you? "], language: "en") == "Hello there. How are you?")
+        #expect(TranscriptJoiner.join(["Привет.", "Как дела?"], language: "ru") == "Привет. Как дела?")
+        #expect(TranscriptJoiner.join(["안녕하세요.", "반갑습니다."], language: "ko") == "안녕하세요. 반갑습니다.")
+        #expect(TranscriptJoiner.join(["สวัสดี", "ครับ"], language: "th") == "สวัสดี ครับ")
+    }
+
+    @Test(arguments: ["zh-Hans", "zh-Hant", "yue", "ja", "ja-Hira"])
+    func unspacedLanguages(_ language: String) {
+        #expect(TranscriptJoiner.join(["你好。", "再见。"], language: language) == "你好。再见。")
+    }
+
+    @Test func latinWordsInsideChinese() {
+        #expect(TranscriptJoiner.join(["我用Mac", "mini。"], language: "zh-Hans") == "我用Mac mini。")
+        #expect(TranscriptJoiner.join(["我用", "Mac"], language: "zh-Hans") == "我用Mac")
+    }
+
+    @Test func joinFlagWins() {
+        #expect(TranscriptJoiner.text(words([("ខ្មែ", false), ("រ", true), ("ល្អ", false)]), language: "km") == "ខ្មែរ ល្អ")
+        #expect(TranscriptJoiner.text(words([("今", false), ("天", true), ("好", true)]), language: "zh-Hans") == "今天好")
+    }
+
+    @Test func spaceBeforeContinuedText() {
+        #expect(Spacing.needsSpace(before: ".", continuing: false, text: "Next", language: "en"))
+        #expect(Spacing.needsSpace(before: "a", continuing: false, text: "Next", language: "en"))
+        #expect(!Spacing.needsSpace(before: "", continuing: true, text: "Next", language: "en"))
+        #expect(!Spacing.needsSpace(before: " ", continuing: true, text: "Next", language: "en"))
+        #expect(!Spacing.needsSpace(before: "(", continuing: true, text: "Next", language: "en"))
+        #expect(!Spacing.needsSpace(before: "\n", continuing: true, text: "Next", language: "en"))
+        #expect(Spacing.needsSpace(before: nil, continuing: true, text: "Next", language: "en"))
+        #expect(!Spacing.needsSpace(before: nil, continuing: false, text: "Next", language: "en"))
+        #expect(!Spacing.needsSpace(before: "。", continuing: true, text: "再见", language: "zh-Hans"))
+    }
+}

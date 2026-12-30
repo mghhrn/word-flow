@@ -1,0 +1,94 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+import WordFlowCore
+
+/// Debug builds only: WORDFLOW_SCREENSHOTS=folder makes the app photograph its own screens and quit.
+@MainActor
+enum Screenshots {
+    static var folder: URL? {
+        ProcessInfo.processInfo.environment["WORDFLOW_SCREENSHOTS"].map { URL(filePath: $0) }
+    }
+
+    static func run(_ model: AppModel, to folder: URL) async {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            NSApp.appearance = NSAppearance(named: appearance)
+            for granted in [false, true] {
+                model.permissions.pretend(granted: granted)
+                await capture(SetupView(model: model) {}, folder.appending(path: "setup-\(granted ? "ready" : "new")-\(name).png"))
+            }
+            await captureIndicator(folder, name)
+        }
+        NSApp.terminate(nil)
+    }
+
+    static func capture(_ view: some View, _ file: URL) async {
+        let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+        window.title = "Word Flow"
+        window.styleMask = [.titled, .closable]
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.center()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(for: .milliseconds(500))
+        save([window], file)
+        window.close()
+    }
+
+    private static func captureIndicator(_ folder: URL, _ appearance: String) async {
+        // Something to look through: text, as in a document or a terminal.
+        let text = Text(String(repeating: "The quick brown fox jumps over the lazy dog. ", count: 40))
+            .foregroundStyle(appearance == "dark" ? .white : .black).padding(8)
+            .frame(width: 480, height: 110, alignment: .top).background(appearance == "dark" ? Color(white: 0.12) : .white)
+        let backdrop = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+        backdrop.isReleasedWhenClosed = false
+        backdrop.contentView = NSHostingView(rootView: text)
+        var level: Float = 0
+        let indicator = Indicator { level }
+        for (name, code, phase, message) in [
+            ("recording", nil, DictationController.Phase.recording, nil),
+            ("recording-code", "FA", .recording, nil),
+            ("processing", "FA", .processing, nil),
+            ("message", nil, .idle, "Not inserted. Copy it from the menu bar"),
+        ] as [(String, String?, DictationController.Phase, String?)] {
+            indicator.show(phase, languageCode: code)
+            if let message { indicator.show(message: message) }
+            backdrop.setFrame(indicator.panelForScreenshots.frame.insetBy(dx: 0, dy: -19), display: true)
+            backdrop.orderFrontRegardless()
+            for i in 0..<20 {
+                level = 0.45 + 0.4 * sin(Float(i) * 1.1)
+                try? await Task.sleep(for: .milliseconds(35))
+            }
+            save([backdrop, indicator.panelForScreenshots], folder.appending(path: "indicator-\(name)-\(appearance).png"))
+        }
+        indicator.show(.idle, languageCode: nil)
+        backdrop.close()
+        indicator.panelForScreenshots.orderOut(nil)
+    }
+
+    /// Nothing is on screen while the Mac is locked. The window can still draw itself, only without glass.
+    private static var isLocked: Bool {
+        (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true
+    }
+
+    private static func saveDrawn(_ window: NSWindow, _ file: URL) {
+        guard let view = window.contentView?.superview ?? window.contentView,
+              let image = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: image)
+        try? image.representation(using: .png, properties: [:])?.write(to: file)
+    }
+
+    /// An app may always capture its own windows, without Screen Recording permission.
+    static func save(_ windows: [NSWindow], _ file: URL) {
+        if isLocked { return saveDrawn(windows.last!, file) }
+        typealias Capture = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray") else { return }
+        let ids = windows.reversed().map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+        let list = ids.withUnsafeBufferPointer { CFArrayCreate(nil, UnsafeMutablePointer(mutating: $0.baseAddress), $0.count, nil)! }
+        guard let image = unsafeBitCast(symbol, to: Capture.self)(.null, list, 1 << 3)?.takeRetainedValue() else { return }
+        try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file)
+    }
+}
+#endif

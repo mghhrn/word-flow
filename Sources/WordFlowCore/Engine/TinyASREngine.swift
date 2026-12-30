@@ -1,0 +1,129 @@
+import CTinyASR
+import Foundation
+
+/// TinyASR behind `SpeechEngine`. Its objects are not thread-safe, so everything runs on this actor's own queue.
+public actor TinyASREngine: SpeechEngine {
+    /// How the audio is fed to the engine. The app uses `split`; the others exist to compare against.
+    public enum Mode: String, CaseIterable, Sendable { case split, file, session }
+
+    private let queue = DispatchSerialQueue(label: "Engine", qos: .userInteractive)
+    public nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+
+    private let vad: URL
+    private let threads: UInt32
+    private let mode: Mode
+    private var handle: OpaquePointer?
+    private var loaded: SpeechModel?
+
+    public init(vad: URL, threads: Int = 4, mode: Mode = .split) {
+        self.vad = vad
+        self.threads = UInt32(threads)
+        self.mode = mode
+    }
+
+    isolated deinit { tinyasr_free(handle) }
+
+    public func load(_ model: SpeechModel) throws {
+        guard model != loaded else { return }
+        // Free first: only one model is ever in memory.
+        tinyasr_free(handle)
+        handle = nil
+        loaded = nil
+        let new = try Self.reportingError(as: EngineError.badModel) { error, size in
+            tinyasr_load_file(model.file.path, vad.path, error, size)
+        }
+        let present = Set((0..<tinyasr_lang_count(new)).compactMap { tinyasr_lang(new, $0).map { String(cString: $0) } })
+        guard present.isSuperset(of: model.codes) else {
+            tinyasr_free(new)
+            throw EngineError.badModel("Expected \(model.codes), found \(present.sorted())")
+        }
+        tinyasr_set_threads(new, threads)
+        handle = new
+        loaded = model
+    }
+
+    public func transcribe(_ samples: [Float], language: String, words: [String]) throws -> String {
+        guard handle != nil else { throw EngineError.recognition("No model is loaded") }
+        let context = words.joined(separator: " ")
+        switch mode {
+        case .file:
+            return TranscriptJoiner.text(try recognize(samples[...], language, context, beam: 0), language: language)
+        case .session:
+            return TranscriptJoiner.text(try recognizeLive(samples, language, context), language: language)
+        case .split:
+            let pieces = try PauseSplitter.pieces(samples).map { range in
+                let piece = [Float](repeating: 0, count: PauseSplitter.sampleRate * 3 / 10) + samples[range]
+                var found = try recognize(piece[...], language, context, beam: 0)
+                // The wider search sometimes returns nothing where the simple one hears the words.
+                if found.isEmpty { found = try recognize(piece[...], language, context, beam: 1) }
+                return TranscriptJoiner.text(found, language: language)
+            }
+            return TranscriptJoiner.join(pieces, language: language)
+        }
+    }
+
+    private func recognize(_ samples: ArraySlice<Float>, _ language: String, _ context: String, beam: UInt32) throws -> [RecognizedWord] {
+        let file = try Self.reportingError(as: EngineError.recognition) { error, size in
+            tinyasr_file_new(handle, language, beam, error, size)
+        }
+        defer { tinyasr_file_free(file) }
+        if !context.isEmpty { tinyasr_file_set_context(file, context, nil, nil, 0) }
+        samples.withUnsafeBufferPointer { tinyasr_file_push(file, $0.baseAddress, $0.count) }
+        tinyasr_file_finish(file)
+        var words: [RecognizedWord] = []
+        while let json = tinyasr_file_next(file) {
+            words += try Self.decode([RecognizedWord].self, json)
+        }
+        return words
+    }
+
+    private struct Event: Decodable {
+        var type: String
+        var words: [RecognizedWord]?
+    }
+
+    private func recognizeLive(_ samples: [Float], _ language: String, _ context: String) throws -> [RecognizedWord] {
+        let session = try Self.reportingError(as: EngineError.recognition) { error, size in
+            tinyasr_session_new(handle, language, nil, 0, 0, error, size)
+        }
+        defer { tinyasr_session_free(session) }
+        if !context.isEmpty { tinyasr_session_set_context(session, context, nil, nil, 0) }
+        var words: [RecognizedWord] = []
+        for start in stride(from: 0, to: samples.count, by: 5120) {
+            words += try samples[start..<min(start + 5120, samples.count)].withUnsafeBufferPointer {
+                try Self.committed(tinyasr_session_push(session, $0.baseAddress, $0.count))
+            }
+        }
+        words += try Self.committed(tinyasr_session_finish(session))
+        return words
+    }
+
+    private static func committed(_ json: UnsafePointer<CChar>?) throws -> [RecognizedWord] {
+        guard let json else { return [] }
+        return try decode([Event].self, json).filter { $0.type == "commit" }.flatMap { $0.words ?? [] }
+    }
+
+    // MARK: - C helpers
+
+    /// Calls a TinyASR constructor and turns a NULL result into an error with the engine's own reason.
+    private static func reportingError(
+        as makeError: (String) -> EngineError, _ make: (UnsafeMutablePointer<CChar>, Int) -> OpaquePointer?
+    ) throws -> OpaquePointer {
+        try withUnsafeTemporaryAllocation(of: CChar.self, capacity: 512) { buffer in
+            buffer.initialize(repeating: 0)
+            guard let object = make(buffer.baseAddress!, buffer.count) else {
+                throw makeError(String(cString: buffer.baseAddress!))
+            }
+            return object
+        }
+    }
+
+    /// Copies the engine's JSON at once: the string is only valid until the next call.
+    private static func decode<T: Decodable>(_ type: T.Type, _ json: UnsafePointer<CChar>) throws -> T {
+        do {
+            return try JSONDecoder().decode(type, from: Data(bytes: json, count: strlen(json)))
+        } catch {
+            throw EngineError.recognition("Unreadable result")
+        }
+    }
+}
