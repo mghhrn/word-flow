@@ -4,6 +4,7 @@
 //   wordflow-dev compare [folder]       words lost by each way of feeding the engine
 //   wordflow-dev bench [file.wav]       time per recognition, 4 threads against 8
 //   wordflow-dev transcribe file.wav [language] [model.tzf]
+//   wordflow-dev install pack folder    downloads a pack for real and loads it
 import AVFAudio
 import Foundation
 import WordFlowCore
@@ -148,6 +149,21 @@ func bench(_ file: URL) async throws {
     }
 }
 
+func install(_ id: String, into folder: URL) async throws {
+    guard let pack = Catalogue.shared.packs.first(where: { $0.id == id }) else { return print("No such pack") }
+    let installer = PackInstaller(folder: folder)
+    let start = ContinuousClock.now
+    let file = try await PackDownloader().download(Catalogue.shared.downloadURL(for: pack)) { fraction in
+        print(Int(fraction * 100), terminator: " ")
+    }
+    try installer.install(file, as: pack)
+    print("\ninstalled in \(ContinuousClock.now - start)")
+    // Loading also checks the pack's language codes against the catalogue.
+    let engine = TinyASREngine(vad: vad)
+    try await engine.load(SpeechModel(id: id, file: installer.file(for: pack), codes: pack.languages.map(\.code)))
+    print("codes confirmed: \(pack.languages.map(\.code).joined(separator: ", "))")
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "record": try await record()
@@ -159,5 +175,6 @@ case "transcribe" where arguments.count > 1:
     let engine = TinyASREngine(vad: vad)
     try await engine.load(model)
     print(try await engine.transcribe(readWav(URL(filePath: arguments[1])), language: language, words: []))
-default: print("usage: wordflow-dev record | compare [folder] | bench [file.wav] | transcribe file.wav [language] [model.tzf]")
+case "install" where arguments.count > 2: try await install(arguments[1], into: URL(filePath: arguments[2]))
+default: print("usage: wordflow-dev record | compare [folder] | bench [file.wav] | transcribe file.wav [language] [model.tzf] | install pack folder")
 }

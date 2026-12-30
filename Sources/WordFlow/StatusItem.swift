@@ -7,8 +7,11 @@ final class StatusItem: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let model: AppModel
 
-    init(model: AppModel) {
+    private let showSettings: () -> Void
+
+    init(model: AppModel, showSettings: @escaping () -> Void) {
         self.model = model
+        self.showSettings = showSettings
         super.init()
         let menu = NSMenu()
         menu.delegate = self
@@ -44,12 +47,13 @@ final class StatusItem: NSObject, NSMenuDelegate {
         add(to: menu, "Copy Last Transcript") { [model] in model.copyLastTranscript() }
             .isEnabled = model.controller.lastTranscript != nil
         menu.addItem(.separator())
+        add(to: menu, "Settings…", key: ",") { [showSettings] in showSettings() }
         add(to: menu, "Quit Word Flow", key: "q") { NSApp.terminate(nil) }
     }
 
     private func addLanguages(to menu: NSMenu) {
         let submenu = NSMenu()
-        for language in model.installedLanguages {
+        for language in model.languages.installedLanguages {
             let row = add(to: submenu, language.name) { [model] in model.select(language) }
             row.state = language.code == model.settings.language ? .on : .off
         }

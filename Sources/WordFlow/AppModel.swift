@@ -19,12 +19,14 @@ final class AppModel {
     @ObservationIgnored private var hotkeyRunning = false
     @ObservationIgnored var onStateChange: () -> Void = {}
 
-    private let catalogue = Catalogue.shared
+    let languages: LanguageStore
+    @ObservationIgnored private var languageShortcut: GlobalShortcut!
 
     init(settings: AppSettings = AppSettings()) {
         self.settings = settings
         hotkey = HotkeyMonitor(key: settings.holdKey)
         let resources = Bundle.main.resourceURL!.appending(path: "Models")
+        languages = LanguageStore(bundled: resources)
         let recorder = Recorder()
         controller = DictationController(
             recorder: recorder,
@@ -34,15 +36,18 @@ final class AppModel {
                 plan: { [unowned self] in plan() },
                 isSecure: { await FocusedField.isSecure() },
                 method: { [unowned self] in frontmostMethod },
-                modelFailed: { [unowned self] _ in show(.failed) }))
+                modelFailed: { [unowned self] in modelFailed($0) }))
         indicator = Indicator { recorder.level }
         controller.onNotice = { [unowned self] in show($0) }
         inserter.onInserted = { [hotkey] in hotkey.reportNextKey() }
+        languageShortcut = GlobalShortcut { [unowned self] in selectNextLanguage() }
         permissions.onChange = { [unowned self] in permissionsChanged() }
     }
 
     func start() {
+        checkActiveLanguage()
         controller.prepare(model(for: language))
+        languageShortcut.set(settings.languageShortcut)
         Task { [unowned self] in
             for await output in hotkey.outputs {
                 switch output {
@@ -59,18 +64,51 @@ final class AppModel {
 
     // MARK: - Languages
 
-    var language: Language { catalogue.language(settings.language) ?? catalogue.language(Catalogue.fallbackLanguage)! }
-    var installedLanguages: [Language] { catalogue.packs.first { $0.id == Catalogue.bundledPack }!.languages }
+    var language: Language {
+        languages.catalogue.language(settings.language) ?? languages.catalogue.language(Catalogue.fallbackLanguage)!
+    }
 
     func select(_ language: Language) {
         settings.language = language.code
         controller.prepare(model(for: language))
     }
 
+    private func selectNextLanguage() {
+        let installed = languages.installedLanguages
+        guard installed.count > 1 else { return }
+        let index = installed.firstIndex(of: language) ?? -1
+        let next = installed[(index + 1) % installed.count]
+        select(next)
+        indicator.show(message: next.name)
+    }
+
+    func remove(_ pack: Pack) {
+        let wasActive = pack.languages.contains(language)
+        let name = language.name
+        languages.remove(pack)
+        if wasActive, languages.state(of: pack) != .installed { fallBack(because: "\(name) was removed") }
+    }
+
+    private func modelFailed(_ model: SpeechModel) {
+        guard let pack = languages.catalogue.packs.first(where: { $0.id == model.id }) else { return }
+        guard !languages.isBundled(pack) else { return show(.init("Word Flow is damaged. Install it again")) }
+        languages.markDamaged(pack)
+        // Several queued dictations can fail for the same reason: say so once.
+        if pack.languages.contains(language) { fallBack(because: "\(language.name) is damaged") }
+    }
+
+    private func fallBack(because reason: String) {
+        select(languages.catalogue.language(Catalogue.fallbackLanguage)!)
+        indicator.show(message: "\(reason). Switched to English")
+    }
+
     private func model(for language: Language) -> SpeechModel {
-        let pack = catalogue.pack(containing: language.code)!
-        let file = Bundle.main.resourceURL!.appending(path: "Models/\(pack.fileName)")
-        return SpeechModel(id: pack.id, file: file, codes: pack.languages.map(\.code))
+        languages.model(for: languages.catalogue.pack(containing: language.code)!)
+    }
+
+    private func checkActiveLanguage() {
+        let pack = languages.catalogue.pack(containing: settings.language)
+        if pack.map({ languages.state(of: $0) != .installed }) ?? true { fallBack(because: "\(language.name) is missing") }
     }
 
     // MARK: - Dictation
@@ -103,6 +141,23 @@ final class AppModel {
         }
         indicator.show(phase, languageCode: settings.usedLanguages.count > 1 ? language.shortCode : nil)
         onStateChange()
+    }
+
+    // MARK: - Settings
+
+    /// Returns false, and keeps the old shortcut, when the new one is already taken.
+    func setLanguageShortcut(_ shortcut: KeyShortcut?) -> Bool {
+        guard languageShortcut.set(shortcut) else {
+            languageShortcut.set(settings.languageShortcut)
+            return false
+        }
+        settings.languageShortcut = shortcut
+        return true
+    }
+
+    /// While a new shortcut is being typed, the old one must not fire.
+    func suspendLanguageShortcut(_ suspended: Bool) {
+        languageShortcut.set(suspended ? nil : settings.languageShortcut)
     }
 
     // MARK: - Permissions and system state

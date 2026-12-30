@@ -19,6 +19,7 @@ enum Screenshots {
                 await capture(SetupView(model: model) {}, folder.appending(path: "setup-\(granted ? "ready" : "new")-\(name).png"))
             }
             await captureIndicator(folder, name)
+            await captureSettings(model, folder, name)
         }
         NSApp.terminate(nil)
     }
@@ -37,6 +38,21 @@ enum Screenshots {
         window.close()
     }
 
+    private static func captureSettings(_ model: AppModel, _ folder: URL, _ appearance: String) async {
+        let window = SettingsWindow(model: model).make()
+        window.animationBehavior = .none
+        guard let tabs = window.contentViewController as? NSTabViewController else { return }
+        window.makeKeyAndOrderFront(nil)
+        for (i, item) in tabs.tabViewItems.enumerated() {
+            tabs.selectedTabViewItemIndex = i
+            try? await Task.sleep(for: .milliseconds(600))
+            save([window], folder.appending(path: "settings-\(item.label.lowercased())-\(appearance).png"))
+        }
+        window.close()
+    }
+
+    @MainActor private final class Level { var value: Float = 0 }
+
     private static func captureIndicator(_ folder: URL, _ appearance: String) async {
         // Something to look through: text, as in a document or a terminal.
         let text = Text(String(repeating: "The quick brown fox jumps over the lazy dog. ", count: 40))
@@ -45,8 +61,8 @@ enum Screenshots {
         let backdrop = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
         backdrop.isReleasedWhenClosed = false
         backdrop.contentView = NSHostingView(rootView: text)
-        var level: Float = 0
-        let indicator = Indicator { level }
+        let level = Level()
+        let indicator = Indicator { level.value }
         for (name, code, phase, message) in [
             ("recording", nil, DictationController.Phase.recording, nil),
             ("recording-code", "FA", .recording, nil),
@@ -58,7 +74,7 @@ enum Screenshots {
             backdrop.setFrame(indicator.panelForScreenshots.frame.insetBy(dx: 0, dy: -19), display: true)
             backdrop.orderFrontRegardless()
             for i in 0..<20 {
-                level = 0.45 + 0.4 * sin(Float(i) * 1.1)
+                level.value = 0.45 + 0.4 * sin(Float(i) * 1.1)
                 try? await Task.sleep(for: .milliseconds(35))
             }
             save([backdrop, indicator.panelForScreenshots], folder.appending(path: "indicator-\(name)-\(appearance).png"))

@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let model = AppModel()
     private var statusItem: StatusItem!
     private var setupWindow: NSWindow?
+    private lazy var settingsWindow = SettingsWindow(model: model)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = MainMenu.make()
@@ -15,7 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return
         }
         #endif
-        statusItem = StatusItem(model: model)
+        statusItem = StatusItem(model: model) { [settingsWindow] in settingsWindow.show() }
         model.onStateChange = { [weak self] in self?.statusItem.updateIcon() }
         model.start()
         if !model.settings.hasFinishedSetup { showSetup() }
@@ -23,7 +24,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Opening the app again is the way back when the menu bar icon is hidden.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        showSetup()
+        if model.settings.hasFinishedSetup { settingsWindow.show() } else { showSetup() }
         return false
     }
 

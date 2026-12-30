@@ -76,6 +76,12 @@ struct TranscriptJoinerTests {
         #expect(TranscriptJoiner.join(["我用", "Mac"], language: "zh-Hans") == "我用Mac")
     }
 
+    @Test func lengthCountsWhatWasSaid() {
+        #expect(TranscriptJoiner.length("It's ten, maybe 11.", language: "en") == 4)
+        #expect(TranscriptJoiner.length("今天天氣很好。", language: "zh-Hant") == 6)
+        #expect(TranscriptJoiner.length("", language: "en") == 0)
+    }
+
     @Test func joinFlagWins() {
         #expect(TranscriptJoiner.text(words([("ខ្មែ", false), ("រ", true), ("ល្អ", false)]), language: "km") == "ខ្មែរ ល្អ")
         #expect(TranscriptJoiner.text(words([("今", false), ("天", true), ("好", true)]), language: "zh-Hans") == "今天好")

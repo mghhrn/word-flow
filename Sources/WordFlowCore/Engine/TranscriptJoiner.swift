@@ -34,6 +34,12 @@ enum TranscriptJoiner {
         }
     }
 
+    /// How much was said: words, or characters where words are not separated.
+    static func length(_ text: String, language: String) -> Int {
+        if !usesSpaces(language) || ["th", "lo", "km", "my"].contains(language) { return text.count { $0.isLetter || $0.isNumber } }
+        return text.split { !($0.isLetter || $0.isNumber || $0 == "'" || $0 == "’") }.count
+    }
+
     /// Chinese and Japanese take no space, except between two words in Latin letters.
     static func needsSpace(_ before: String, _ after: String, _ language: String) -> Bool {
         if usesSpaces(language) { return true }

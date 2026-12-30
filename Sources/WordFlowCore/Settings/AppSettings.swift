@@ -10,10 +10,10 @@ public final class AppSettings {
     /// A microphone's UID, or nil to follow the system.
     public var microphone: String? { didSet { defaults.set(microphone, forKey: "microphone") } }
     public var playsSounds: Bool { didSet { defaults.set(playsSounds, forKey: "playsSounds") } }
-    public var language: String {
-        didSet {
-            defaults.set(language, forKey: "language")
-        }
+    public var language: String { didSet { defaults.set(language, forKey: "language") } }
+    /// Cycles through the installed languages. Nil when turned off.
+    public var languageShortcut: KeyShortcut? {
+        didSet { defaults.set(languageShortcut.flatMap { try? JSONEncoder().encode($0) } ?? Data(), forKey: "languageShortcut") }
     }
     /// Languages dictated in so far. The indicator names the language once there are two.
     public private(set) var usedLanguages: Set<String> { didSet { defaults.set(usedLanguages.sorted(), forKey: "usedLanguages") } }
@@ -30,6 +30,11 @@ public final class AppSettings {
         microphone = defaults.string(forKey: "microphone")
         playsSounds = defaults.bool(forKey: "playsSounds")
         language = defaults.string(forKey: "language") ?? Catalogue.fallbackLanguage
+        languageShortcut = if let saved = defaults.data(forKey: "languageShortcut") {
+            try? JSONDecoder().decode(KeyShortcut.self, from: saved)
+        } else {
+            .switchLanguage
+        }
         usedLanguages = Set(defaults.stringArray(forKey: "usedLanguages") ?? [])
         words = defaults.stringArray(forKey: "words") ?? []
         appMethods = (defaults.dictionary(forKey: "appMethods") as? [String: String] ?? [:]).compactMapValues(InsertionMethod.init)
