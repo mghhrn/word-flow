@@ -27,7 +27,8 @@ public actor Recorder: AudioRecording {
     private struct Segment { var samples: [Float]; var rate: Double }
     struct Capture {
         /// How long pure silence may last before it counts as a muted microphone instead of one waking up.
-        static let patience = Duration.seconds(1)
+        /// A Bluetooth headset was seen to need about a second.
+        static let patience = Duration.seconds(2)
 
         var samples: [Float] = []
         var level: Float = 0

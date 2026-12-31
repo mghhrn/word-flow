@@ -24,8 +24,8 @@ struct RecorderTests {
         var capture = Recorder.Capture()
         #expect(!capture.isHearing(at: start + .seconds(5)))  // nothing arrived at all
         capture.arrived(rms: 0, at: start)
-        #expect(!capture.isHearing(at: start + .milliseconds(500)))  // still waking up
-        #expect(capture.isHearing(at: start + .seconds(1)))  // muted: don't wait for ever
+        #expect(!capture.isHearing(at: start + .milliseconds(1500)))  // still waking up
+        #expect(capture.isHearing(at: start + .seconds(2)))  // muted: don't wait for ever
         capture.arrived(rms: 0.0001, at: start + .milliseconds(510))
         #expect(capture.isHearing(at: start + .milliseconds(510)))
     }
