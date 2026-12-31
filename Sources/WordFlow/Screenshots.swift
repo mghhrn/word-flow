@@ -11,8 +11,8 @@ enum Screenshots {
     }
 
     static let emptyDefaults: UserDefaults = {
-        let defaults = UserDefaults(suiteName: "local.wordflow.screenshots")!
-        defaults.removePersistentDomain(forName: "local.wordflow.screenshots")
+        let defaults = UserDefaults(suiteName: "io.github.mghhrn.wordflow.screenshots")!
+        defaults.removePersistentDomain(forName: "io.github.mghhrn.wordflow.screenshots")
         return defaults
     }()
 

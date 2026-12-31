@@ -1,0 +1,34 @@
+WORD FLOW
+
+Hold a key, speak, release, and the text appears at the cursor.
+Your voice and text never leave your Mac.
+
+Needs macOS 26 or later and an Apple chip (M1 or newer). It does not run on Intel Macs.
+
+
+INSTALL
+
+1. Drag Word Flow onto the Applications folder in this window.
+
+2. Open Word Flow from Applications. macOS says it could not verify the app, because it
+   is not registered with Apple. Click Done. Do not click Move to Trash.
+
+3. Open System Settings > Privacy & Security and scroll down to Security. Next to the
+   message about Word Flow, click Open Anyway, then confirm. The button is there for
+   about an hour after step 2. If it is gone, repeat step 2.
+
+4. Word Flow asks for two permissions. Allow both:
+   Microphone, to hear you while you hold the key.
+   Accessibility, to notice the key and insert the text.
+
+
+USE
+
+Click where you want to type, hold the right Command key, speak, and release.
+Word Flow lives in the menu bar. Settings are there, including other languages.
+
+
+UPDATE
+
+Quit Word Flow from its menu bar icon, then install the new version the same way and
+choose Replace. macOS may ask you to do step 3 again.

@@ -1,3 +1,8 @@
+Word Flow
+Copyright 2026 Mahdi Ghaharian
+Licensed under the Apache License, Version 2.0. The full licence text follows these
+notices.
+
 TinyASR
 https://github.com/dkaraush/tinyasr
 Speech recognition library and language packs. Licensed under the Apache License,

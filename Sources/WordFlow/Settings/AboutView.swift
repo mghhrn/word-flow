@@ -14,6 +14,7 @@ struct AboutView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Section("Licences") {
+                LabeledContent("Word Flow", value: "Apache 2.0")
                 LabeledContent("TinyASR", value: "Apache 2.0")
                 LabeledContent("Silero VAD", value: "MIT")
                 LabeledContent("YODAS v3 training data", value: "CC BY 3.0")

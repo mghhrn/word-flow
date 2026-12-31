@@ -67,7 +67,7 @@ public final class DictationController {
     public var onNotice: @MainActor (Notice) -> Void = { _ in }
 
     /// Durations only. Never what was said.
-    private static let timing = Logger(subsystem: "local.wordflow", category: "timing")
+    private static let timing = Logger(subsystem: "io.github.mghhrn.wordflow", category: "timing")
 
     private let recorder: any AudioRecording
     private let engine: any SpeechEngine

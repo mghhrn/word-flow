@@ -22,7 +22,7 @@ mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources/Models"
 cp "$SCRATCH/$CONFIG/WordFlow" "$STAGE/Contents/MacOS/"
 cp Resources/Info.plist "$STAGE/Contents/"
 cp build/AppIcon.icns Sources/WordFlowCore/Languages/catalogue.json "$STAGE/Contents/Resources/"
-cat Resources/Notices.txt vendor/tinyasr/LICENSE > "$STAGE/Contents/Resources/Notices.txt"
+cat Resources/Notices.txt LICENSE > "$STAGE/Contents/Resources/Notices.txt"
 cp vendor/models/en-ru-uk.tzf vendor/models/silero_vad.onnx "$STAGE/Contents/Resources/Models/"
 
 # A self-signed certificate is not "valid" to security(1), so look for it by name.

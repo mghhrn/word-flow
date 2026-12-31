@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleIdentifier</key><string>local.wordflow</string>
+	<key>CFBundleIdentifier</key><string>io.github.mghhrn.wordflow</string>
 	<key>CFBundleName</key><string>Word Flow</string>
 	<key>CFBundleDisplayName</key><string>Word Flow</string>
 	<key>CFBundleExecutable</key><string>WordFlow</string>
@@ -15,6 +15,7 @@
 	<key>LSMinimumSystemVersion</key><string>26.0</string>
 	<key>LSArchitecturePriority</key><array><string>arm64</string></array>
 	<key>LSUIElement</key><true/>
+	<key>NSHumanReadableCopyright</key><string>Copyright © 2026 Mahdi Ghaharian. Apache License 2.0.</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>Word Flow turns your speech into text on this Mac, only while you hold the key.</string>
 </dict>
