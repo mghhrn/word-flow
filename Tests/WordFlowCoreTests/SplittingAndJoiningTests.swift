@@ -82,6 +82,30 @@ struct TranscriptJoinerTests {
         #expect(TranscriptJoiner.length("", language: "en") == 0)
     }
 
+    @Test(arguments: [
+        // Same words: the whole recording's sentences win.
+        ("We left early... And took the bus.", "We left early and took the bus.", "We left early and took the bus."),
+        // Same number of words: the whole recording heard them in context.
+        ("Move it at noon.", "Move it to noon.", "Move it to noon."),
+        // A small word lost, and one swallowed by its neighbour.
+        ("And then... I had some soup.", "And then add some soup.", "And then I had some soup."),
+        ("We are at home. I'm reading now.", "We are at home reading now.", "We are at home. I'm reading now."),
+        // Everything after a pause lost.
+        ("Bring the blue one. Or the red one.", "Bring the blue one", "Bring the blue one. Or the red one."),
+        ("Good morning. Bring the... Blue one.", "Bring the blue one.", "Good morning. Bring the blue one."),
+        // Words only the whole recording has are kept too.
+        ("Bring one.", "Bring the blue one.", "Bring the blue one."),
+        ("Hello.", "", "Hello."), ("", "Hello.", "Hello."), ("", "", ""),
+    ])
+    func combiningKeepsEveryWord(_ pieces: String, _ whole: String, _ expected: String) {
+        #expect(TranscriptJoiner.combine(pieces: pieces, whole: whole, language: "en") == expected)
+    }
+
+    @Test func combiningWithoutWordsUsesTheLongerText() {
+        #expect(TranscriptJoiner.combine(pieces: "你好。再见。", whole: "你好，再见。", language: "zh-Hans") == "你好，再见。")
+        #expect(TranscriptJoiner.combine(pieces: "你好。再见。", whole: "你好。", language: "zh-Hans") == "你好。再见。")
+    }
+
     @Test func joinFlagWins() {
         #expect(TranscriptJoiner.text(words([("ខ្មែ", false), ("រ", true), ("ល្អ", false)]), language: "km") == "ខ្មែរ ល្អ")
         #expect(TranscriptJoiner.text(words([("今", false), ("天", true), ("好", true)]), language: "zh-Hans") == "今天好")

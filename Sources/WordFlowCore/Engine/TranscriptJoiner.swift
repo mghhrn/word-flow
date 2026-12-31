@@ -34,9 +34,65 @@ enum TranscriptJoiner {
         }
     }
 
+    /// The whole recording has the better sentences, the pieces have every word. Takes the whole recording's
+    /// text and puts back the words that only the pieces have.
+    static func combine(pieces: String, whole: String, language: String) -> String {
+        guard separatesWords(language) else {
+            return length(whole, language: language) >= length(pieces, language: language) ? whole : pieces
+        }
+        let whole = whole.split(separator: " ").map(String.init)
+        let pieces = pieces.split(separator: " ").map(String.init)
+        let difference = pieces.map(bare).difference(from: whole.map(bare))
+        var onlyWhole = Set<Int>(), onlyPieces = Set<Int>()
+        for change in difference {
+            switch change {
+            case .remove(let offset, _, _): onlyWhole.insert(offset)
+            case .insert(let offset, _, _): onlyPieces.insert(offset)
+            }
+        }
+
+        var result: [String] = []
+        var w = 0, p = 0
+        while w < whole.count || p < pieces.count {
+            // A stretch where the two disagree, up to the next word they share.
+            let fromWhole = whole[w...].indices.prefix { onlyWhole.contains($0) }.map { whole[$0] }
+            let fromPieces = pieces[p...].indices.prefix { onlyPieces.contains($0) }.map { pieces[$0] }
+            if fromPieces.count { !bare($0).isEmpty } > fromWhole.count { !bare($0).isEmpty } {
+                // The sentence may have ended just before the words that were lost.
+                if p > 0, let last = result.last, last.last?.isPunctuation == false, bare(last) == bare(pieces[p - 1]) {
+                    result[result.count - 1] = withoutHesitation(pieces[p - 1])
+                }
+                result += fromPieces.map(withoutHesitation).filter { !$0.isEmpty }
+            } else {
+                result += fromWhole
+            }
+            w += fromWhole.count
+            p += fromPieces.count
+            if w < whole.count, p < pieces.count { result.append(whole[w]) }
+            w += 1
+            p += 1
+        }
+        return result.joined(separator: " ")
+    }
+
+    /// A word without case and punctuation, to compare two transcripts.
+    private static func bare(_ word: String) -> String {
+        word.lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// The engine writes "..." where a piece stops in the middle of a sentence.
+    private static func withoutHesitation(_ word: String) -> String {
+        for dots in ["...", "…"] where word.hasSuffix(dots) { return String(word.dropLast(dots.count)) }
+        return word
+    }
+
+    private static func separatesWords(_ language: String) -> Bool {
+        usesSpaces(language) && !["th", "lo", "km", "my"].contains(language)
+    }
+
     /// How much was said: words, or characters where words are not separated.
     static func length(_ text: String, language: String) -> Int {
-        if !usesSpaces(language) || ["th", "lo", "km", "my"].contains(language) { return text.count { $0.isLetter || $0.isNumber } }
+        if !separatesWords(language) { return text.count { $0.isLetter || $0.isNumber } }
         return text.split { !($0.isLetter || $0.isNumber || $0 == "'" || $0 == "’") }.count
     }
 

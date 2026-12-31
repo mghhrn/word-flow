@@ -105,6 +105,12 @@ func record() async throws {
 
 func compare(_ folder: URL) async throws {
     var totals: [TinyASREngine.Mode: (lost: Int, total: Int, of: Int)] = [:]
+    var engines: [TinyASREngine.Mode: TinyASREngine] = [:]
+    for mode in TinyASREngine.Mode.allCases {
+        let engine = TinyASREngine(vad: vad, mode: mode)
+        try await engine.load(english)
+        engines[mode] = engine
+    }
     for clip in try clips(in: folder) {
         let samples = try readWav(clip)
         let reference = try? String(contentsOf: clip.deletingPathExtension().appendingPathExtension("txt"), encoding: .utf8)
@@ -112,9 +118,7 @@ func compare(_ folder: URL) async throws {
         print("\n\(clip.lastPathComponent)  \(String(format: "%.1f s", Double(samples.count) / 16_000))  pieces: \(pieces.joined(separator: "  "))")
         if let reference { print("  spoken   \(reference)") }
         for mode in TinyASREngine.Mode.allCases {
-            let engine = TinyASREngine(vad: vad, mode: mode)
-            try await engine.load(english)
-            let text = try await engine.transcribe(samples, language: "en", words: [])
+            let text = try await engines[mode]!.transcribe(samples, language: "en", words: [])
             var note = "\(words(text).count) words"
             if let reference {
                 let e = errors(words(reference), words(text))

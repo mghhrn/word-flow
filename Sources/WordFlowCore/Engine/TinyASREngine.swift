@@ -5,7 +5,7 @@ import Foundation
 public actor TinyASREngine: SpeechEngine {
     /// How the audio is fed to the engine. The app uses the default; the others exist to compare against.
     public enum Mode: String, CaseIterable, Sendable {
-        /// Pieces cut at pauses, and the whole recording: the whole one is used unless it lost something.
+        /// Pieces cut at pauses, and the whole recording, combined.
         case checked
         case split, file, session
     }
@@ -62,8 +62,7 @@ public actor TinyASREngine: SpeechEngine {
             guard pieces.count > 1 else { return joined }
             // Pieces lose no words but end a sentence at every pause. The whole recording has better
             // punctuation but can lose the speech after a pause.
-            let whole = try whole(samples, language, context)
-            return TranscriptJoiner.length(whole, language: language) >= TranscriptJoiner.length(joined, language: language) ? whole : joined
+            return TranscriptJoiner.combine(pieces: joined, whole: try whole(samples, language, context), language: language)
         }
     }
 
