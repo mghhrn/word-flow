@@ -9,6 +9,10 @@ final class StatusItem: NSObject, NSMenuDelegate {
 
     private let showSettings: () -> Void
 
+    #if DEBUG
+    var menuForScreenshots: NSMenu { item.menu! }
+    #endif
+
     init(model: AppModel, showSettings: @escaping () -> Void) {
         self.model = model
         self.showSettings = showSettings

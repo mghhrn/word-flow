@@ -55,12 +55,12 @@ private struct VoiceBars: View {
         HStack(spacing: 3) {
             ForEach(-4...4, id: \.self) { position in
                 Capsule()
-                    .fill(.primary)
+                    // Not .primary: on glass that is a faint tint for shapes, although it is solid for text.
+                    .fill(Color(nsColor: .labelColor).opacity(processing && dimmed ? 0.35 : 1))
                     .frame(width: 2.5, height: height(at: abs(position)))
             }
         }
         .frame(height: 20)
-        .opacity(processing ? (dimmed ? 0.25 : 0.6) : 0.9)
         .animation(reduceMotion ? nil : .linear(duration: 0.08), value: levels)
         .onChange(of: processing, initial: true) {
             guard processing, !reduceMotion else { return dimmed = false }
@@ -69,7 +69,7 @@ private struct VoiceBars: View {
     }
 
     private func height(at distance: Int) -> CGFloat {
-        guard !processing else { return 2.5 }
+        guard !processing else { return 3.5 }
         return 2.5 + CGFloat(levels[distance]) * 17.5 * (1 - CGFloat(distance) * 0.13)
     }
 }

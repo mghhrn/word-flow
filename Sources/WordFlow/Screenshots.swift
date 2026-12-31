@@ -28,6 +28,10 @@ enum Screenshots {
                 await capture(SetupView(model: model) {}, folder.appending(path: "setup-\(granted ? "ready" : "new")-\(name).png"))
             }
             await captureIndicator(folder, name)
+            for granted in [false, true] {
+                model.permissions.pretend(granted: granted)
+                captureMenu(model, folder.appending(path: "menu-\(granted ? "ready" : "warning")-\(name).png"))
+            }
             await captureSettings(model, folder, name)
         }
         NSApp.terminate(nil)
@@ -45,6 +49,25 @@ enum Screenshots {
         try? await Task.sleep(for: .milliseconds(500))
         save([window], file)
         window.close()
+    }
+
+    private static func captureMenu(_ model: AppModel, _ file: URL) {
+        let status = StatusItem(model: model) {}
+        nonisolated(unsafe) let menu = status.menuForScreenshots
+        menu.appearance = NSApp.appearance
+        // The menu runs its own event loop until it is closed.
+        let timer = Timer(timeInterval: 0.6, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                let list = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+                let ids = list.filter {
+                    $0[kCGWindowOwnerPID as String] as? pid_t == getpid() && $0[kCGWindowLayer as String] as? Int == 101
+                }.compactMap { $0[kCGWindowNumber as String] as? Int }
+                save(ids, file)
+                menu.cancelTrackingWithoutAnimation()
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        menu.popUp(positioning: nil, at: NSPoint(x: 400, y: 600), in: nil)
     }
 
     private static func captureSettings(_ model: AppModel, _ folder: URL, _ appearance: String) async {
@@ -68,10 +91,14 @@ enum Screenshots {
     @MainActor private final class Level { var value: Float = 0 }
 
     private static func captureIndicator(_ folder: URL, _ appearance: String) async {
+        for isDark in [false, true] { await captureIndicator(folder, appearance, overDark: isDark) }
+    }
+
+    private static func captureIndicator(_ folder: URL, _ appearance: String, overDark: Bool) async {
         // Something to look through: text, as in a document or a terminal.
         let text = Text(String(repeating: "The quick brown fox jumps over the lazy dog. ", count: 40))
-            .foregroundStyle(appearance == "dark" ? .white : .black).padding(8)
-            .frame(width: 480, height: 110, alignment: .top).background(appearance == "dark" ? Color(white: 0.12) : .white)
+            .foregroundStyle(overDark ? .white : .black).padding(8)
+            .frame(width: 480, height: 110, alignment: .top).background(overDark ? Color(white: 0.12) : .white)
         let backdrop = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
         backdrop.isReleasedWhenClosed = false
         backdrop.contentView = NSHostingView(rootView: text)
@@ -91,7 +118,7 @@ enum Screenshots {
                 level.value = 0.45 + 0.4 * sin(Float(i) * 1.1)
                 try? await Task.sleep(for: .milliseconds(35))
             }
-            save([backdrop, indicator.panelForScreenshots], folder.appending(path: "indicator-\(name)-\(appearance).png"))
+            save([backdrop, indicator.panelForScreenshots], folder.appending(path: "indicator-\(name)-\(appearance)-over-\(overDark ? "dark" : "light").png"))
         }
         indicator.show(.idle, languageCode: nil)
         backdrop.close()
@@ -113,9 +140,13 @@ enum Screenshots {
     /// An app may always capture its own windows, without Screen Recording permission.
     static func save(_ windows: [NSWindow], _ file: URL) {
         if isLocked { return saveDrawn(windows.last!, file) }
+        save(windows.reversed().map(\.windowNumber), file)
+    }
+
+    private static func save(_ windows: [Int], _ file: URL) {
         typealias Capture = @convention(c) (CGRect, CFArray, UInt32) -> Unmanaged<CGImage>?
         guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImageFromArray") else { return }
-        let ids = windows.reversed().map { UnsafeRawPointer(bitPattern: UInt($0.windowNumber)) }
+        let ids = windows.map { UnsafeRawPointer(bitPattern: UInt($0)) }
         let list = ids.withUnsafeBufferPointer { CFArrayCreate(nil, UnsafeMutablePointer(mutating: $0.baseAddress), $0.count, nil)! }
         guard let image = unsafeBitCast(symbol, to: Capture.self)(.null, list, 1 << 3)?.takeRetainedValue() else { return }
         try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: file)

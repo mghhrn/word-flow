@@ -51,13 +51,18 @@ final class Permissions {
     }
 
     private func read() {
+        #if DEBUG
+        if isPretending { return }
+        #endif
         microphone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         accessibility = AXIsProcessTrusted()
     }
 
     #if DEBUG
     /// For screenshots.
+    private var isPretending = false
     func pretend(granted: Bool) {
+        isPretending = true
         polling?.cancel()
         (microphone, accessibility) = (granted, granted)
     }
