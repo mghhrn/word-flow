@@ -1,19 +1,87 @@
+<div align="center">
+
+<img src="docs/icon.png" width="128" alt="Word Flow icon">
+
 # Word Flow
 
-A menu bar dictation app for the Mac. Hold right Command, speak, release, and the text appears at the cursor. Speech recognition runs locally with [TinyASR](https://github.com/dkaraush/tinyasr). Audio and text never leave the Mac.
+**Hold a key, speak, release. Your words appear at the cursor.**
 
-Needs macOS 26 or later and Apple Silicon.
+Private dictation for the Mac, in almost any app. Your voice and text never leave your computer.
+
+macOS 26 or later · Apple Silicon · Free and open source
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/recording-dark.png">
+  <img src="docs/recording-light.png" width="480" alt="A small capsule with moving sound bars floats over a document while Word Flow records">
+</picture>
+
+</div>
+
+## Why Word Flow
+
+- **Private.** Speech recognition runs on your Mac. No account, no analytics, and no transcript history. Recordings are never saved.
+- **Fast.** On an M1 Max, text usually arrives within half a second of releasing the key. A 57-second dictation took 0.2 seconds, because Word Flow works while you speak.
+- **Works where you type.** Documents, browsers, code editors, the terminal. The text goes in at the cursor, and your clipboard is given back afterwards.
+- **94 languages and variants.** English is built in. Download others when you need them, 30 to 40 MB each, and switch with a shortcut.
+- **Out of the way.** It lives in the menu bar and listens only while you hold the key.
+
+## How to use it
+
+1. Click where you want to type.
+2. Hold **right Command**, and speak when the small capsule appears.
+3. Release. The text appears.
+
+Press Escape while speaking to cancel. If the text ends up in the wrong place, the last transcript is in the menu bar until you quit.
+
+## Make it yours
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/settings-dark.png">
+  <img src="docs/settings-light.png" width="440" align="right" alt="The General tab of Word Flow's settings">
+</picture>
+
+- **Key:** right Command, right Option, Fn or F13.
+- **Microphone:** follow the system, or always use one.
+- **Words:** add names and jargon as hints for the recognizer.
+- **Apps:** paste, type as keystrokes, or turn dictation off, app by app.
+- **Extras:** start sounds, and start at login.
+
+<br clear="right">
+
+## Privacy
+
+- Audio and transcripts stay in memory. They are never written to disk or logs.
+- The only network code is the [language downloader](Sources/WordFlowCore/Languages/PackDownloader.swift). It runs only when you click Download, and fetches models from Hugging Face.
+- Word Flow refuses to dictate into password fields.
+- When it types as keystrokes, it never presses Return, so it can't send a message or run a command for you.
 
 ## Install
 
-Open the disk image, drag Word Flow to Applications, and follow [Read Me First](Resources/Read%20Me%20First.txt), which is also in the disk image. The app is not notarized by Apple, so macOS blocks the first launch until you click Open Anyway in System Settings > Privacy & Security.
+There is no ready-made download yet, so you build the app yourself. You need an Apple Silicon Mac with macOS 26 or later, Apple's Command Line Tools with the macOS 26.5 SDK, and [Homebrew](https://brew.sh).
 
-## Build
+```bash
+brew install rust
+git clone https://github.com/mghhrn/word-flow.git
+cd word-flow
+scripts/build-app.sh
+```
 
-    brew install rust
-    scripts/build-app.sh
+The first run also fetches the pinned engine source and the built-in models into `vendor/`. Move `build/Word Flow.app` to `/Applications` and open it. It asks for two permissions, both in System Settings > Privacy & Security:
 
-The first run fetches the pinned engine source and the bundled models into `vendor/`. The result is `build/Word Flow.app`. Move it to `/Applications` if you want it to start at login.
+- **Microphone**: to hear you while the key is held.
+- **Accessibility**: to notice the key and insert the text.
+
+If you plan to rebuild it, set up [signing](#signing) first, so macOS remembers the permissions.
+
+## Troubleshooting
+
+- **Nothing happens when I hold the key.** Open the menu bar icon and look for a warning row. If Accessibility looks allowed but doesn't work, the app was rebuilt with a different signature: remove Word Flow from the Accessibility list with the minus button, then add it again.
+- **"Can't dictate in a secure field" everywhere.** Some app has secure keyboard entry on. Terminal has it in its Terminal menu; password managers sometimes leave it on.
+- **The text doesn't appear in one app.** In Settings > Apps, add the app and choose Type. The last transcript is always available from the menu bar.
+- **Fn also opens emoji or switches the keyboard.** In System Settings > Keyboard, set "Press 🌐 key to" to Do Nothing.
+- **How fast is it?** This shows durations, never text: `/usr/bin/log stream --level info --predicate 'subsystem == "io.github.mghhrn.wordflow"'`
+
+## Development
 
 | Script | Purpose |
 |---|---|
@@ -40,26 +108,15 @@ Keep using the same certificate for every disk image you share, so people keep t
 
 The script uses the certificate whenever it exists. After switching from ad hoc to the certificate, allow both permissions once more.
 
-## Permissions
-
-- **Microphone**: to hear you while the key is held.
-- **Accessibility**: to notice the key and insert the text.
-
-Both are in System Settings > Privacy & Security.
-
-## Troubleshooting
-
-- **Nothing happens when I hold the key.** Open the menu bar icon and look for a warning row. If Accessibility looks allowed but doesn't work, the app was rebuilt with a different signature: remove Word Flow from the Accessibility list with the minus button, then add it again.
-- **"Can't dictate in a secure field" everywhere.** Some app has secure keyboard entry on. Terminal has it in its Terminal menu; password managers sometimes leave it on.
-- **The text doesn't appear in one app.** In Settings > Apps, add the app and choose Type. The last transcript is always available from the menu bar.
-- **Fn also opens emoji or switches the keyboard.** In System Settings > Keyboard, set "Press 🌐 key to" to Do Nothing.
-- **How fast is it?** This shows durations, never text: `/usr/bin/log stream --level info --predicate 'subsystem == "io.github.mghhrn.wordflow"'`
-
 ## How it is put together
 
 `Sources/WordFlowCore` holds the parts, each in its own folder: `Hotkey`, `Recorder`, `Engine`, `Inserter`, `Languages`, `Settings`, and `Dictation`, which runs them in order. The engine sits behind the `SpeechEngine` protocol. `Sources/WordFlow` is the interface. `Sources/wordflow-dev` is the developer tool and is never part of the app.
 
 The only network code is `Languages/PackDownloader.swift`.
+
+## Credits
+
+Speech recognition is by [TinyASR](https://github.com/dkaraush/tinyasr), and speech detection by [Silero VAD](https://github.com/snakers4/silero-vad).
 
 ## Licence
 
