@@ -46,7 +46,7 @@ Both are in System Settings > Privacy & Security.
 - **"Can't dictate in a secure field" everywhere.** Some app has secure keyboard entry on. Terminal has it in its Terminal menu; password managers sometimes leave it on.
 - **The text doesn't appear in one app.** In Settings > Apps, add the app and choose Type. The last transcript is always available from the menu bar.
 - **Fn also opens emoji or switches the keyboard.** In System Settings > Keyboard, set "Press 🌐 key to" to Do Nothing.
-- **How fast is it?** This shows durations, never text: `log stream --level info --predicate 'subsystem == "local.wordflow"'`
+- **How fast is it?** This shows durations, never text: `/usr/bin/log stream --level info --predicate 'subsystem == "local.wordflow"'`
 
 ## How it is put together
 
