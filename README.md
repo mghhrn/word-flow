@@ -12,11 +12,6 @@ Private dictation for the Mac, in almost any app. Your voice and text never leav
 
 macOS 26 or later · Apple Silicon · Free and open source
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/recording-dark.png">
-  <img src="docs/recording-light.png" width="480" alt="A small capsule with moving sound bars floats over a document while Word Flow records">
-</picture>
-
 </div>
 
 ## Why Word Flow
