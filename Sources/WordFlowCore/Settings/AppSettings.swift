@@ -17,6 +17,8 @@ public final class AppSettings {
     }
     /// Languages dictated in so far. The indicator names the language once there are two.
     public private(set) var usedLanguages: Set<String> { didSet { defaults.set(usedLanguages.sorted(), forKey: "usedLanguages") } }
+    /// Built-in languages the user asked for, besides English.
+    public var addedLanguages: Set<String> { didSet { defaults.set(addedLanguages.sorted(), forKey: "addedLanguages") } }
     public var words: [String] { didSet { defaults.set(words, forKey: "words") } }
     /// Bundle identifier to insertion method, for apps that do not use the default.
     public var appMethods: [String: InsertionMethod] {
@@ -36,6 +38,7 @@ public final class AppSettings {
             .switchLanguage
         }
         usedLanguages = Set(defaults.stringArray(forKey: "usedLanguages") ?? [])
+        addedLanguages = Set(defaults.stringArray(forKey: "addedLanguages") ?? [])
         words = defaults.stringArray(forKey: "words") ?? []
         appMethods = (defaults.dictionary(forKey: "appMethods") as? [String: String] ?? [:]).compactMapValues(InsertionMethod.init)
         hasFinishedSetup = defaults.bool(forKey: "hasFinishedSetup")

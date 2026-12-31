@@ -27,7 +27,7 @@ final class AppModel {
         self.settings = settings
         hotkey = HotkeyMonitor(key: settings.holdKey)
         let resources = Bundle.main.resourceURL!.appending(path: "Models")
-        languages = LanguageStore(bundled: resources)
+        languages = LanguageStore(bundled: resources, added: settings.addedLanguages)
         let recorder = Recorder()
         controller = DictationController(
             recorder: recorder,
@@ -76,11 +76,22 @@ final class AppModel {
 
     private func selectNextLanguage() {
         let installed = languages.installedLanguages
-        guard installed.count > 1 else { return }
         let index = installed.firstIndex(of: language) ?? -1
         let next = installed[(index + 1) % installed.count]
         select(next)
         indicator.show(message: next.name)
+    }
+
+    func add(_ language: Language) {
+        languages.add(language)
+        settings.addedLanguages = languages.added
+    }
+
+    func remove(_ optional: Language) {
+        let wasActive = optional == language
+        languages.remove(optional)
+        settings.addedLanguages = languages.added
+        if wasActive { fallBack(because: "\(optional.name) was removed") }
     }
 
     func remove(_ pack: Pack) {
@@ -108,8 +119,8 @@ final class AppModel {
     }
 
     private func checkActiveLanguage() {
-        let pack = languages.catalogue.pack(containing: settings.language)
-        if pack.map({ languages.state(of: $0) != .installed }) ?? true { fallBack(because: "\(language.name) is missing") }
+        let saved = languages.catalogue.language(settings.language)
+        if saved.map({ languages.state(of: $0) != .installed }) ?? true { fallBack(because: "\(language.name) is missing") }
     }
 
     // MARK: - Dictation

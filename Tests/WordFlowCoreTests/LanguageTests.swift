@@ -199,6 +199,43 @@ struct LanguageStoreTests {
         #expect(store.state(of: store.catalogue.packs[0]) == .installed)
     }
 
+    @Test func onlyEnglishIsBuiltInUntilMoreIsAdded() throws {
+        func store(added: Set<String> = []) -> LanguageStore {
+            LanguageStore(bundled: URL(filePath: "/none"), added: added, installer: PackInstaller(folder: folder), downloader: FakeDownloader(.hang))
+        }
+        let fresh = store()
+        #expect(fresh.installedLanguages.map(\.code) == ["en"])
+        #expect(fresh.catalogue.languages.filter(fresh.isOptional).map(\.code) == ["ru", "uk"])
+        let russian = try #require(fresh.catalogue.language("ru"))
+        #expect(fresh.state(of: russian) == .available)
+
+        fresh.add(russian)
+        #expect(fresh.installedLanguages.map(\.code) == ["en", "ru"])
+        #expect(store(added: fresh.added).installedLanguages.map(\.code) == ["en", "ru"])
+
+        fresh.remove(russian)
+        #expect(fresh.installedLanguages.map(\.code) == ["en"])
+    }
+
+    @Test func onlyOptionalLanguagesCanBeAdded() throws {
+        let (store, pack) = store(FakeDownloader(.hang), sha256: "")
+        store.add(pack.languages[0])
+        store.add(try #require(store.catalogue.language("en")))
+        #expect(store.added.isEmpty)
+        #expect(store.installedLanguages.map(\.code) == ["en"])
+    }
+
+    @Test func addedLanguagesAreRemembered() throws {
+        // Always the same name: macOS keeps an empty file for each one.
+        let suite = "wordflow-test"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.removePersistentDomain(forName: suite)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        #expect(AppSettings(defaults: defaults).addedLanguages.isEmpty)
+        AppSettings(defaults: defaults).addedLanguages = ["uk", "ru"]
+        #expect(AppSettings(defaults: defaults).addedLanguages == ["ru", "uk"])
+    }
+
     @Test func damagedPackIsOfferedAgain() async throws {
         defer { cleanUp() }
         let gzipped = try gzip(content)

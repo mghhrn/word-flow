@@ -16,8 +16,8 @@ struct LanguagesView: View {
     private func entries(installed: Bool) -> [Entry] {
         let search = query.trimmingCharacters(in: .whitespaces)
         return model.languages.catalogue.packs
-            .filter { (model.languages.state(of: $0) == .installed) == installed }
             .flatMap { pack in pack.languages.map { Entry(language: $0, pack: pack) } }
+            .filter { (model.languages.state(of: $0.language) == .installed) == installed }
             .filter { search.isEmpty || $0.language.matches(search) }
             .sorted { $0.language.name < $1.language.name }
     }
@@ -54,13 +54,15 @@ struct LanguagesView: View {
     }
 
     private func row(_ entry: Entry) -> some View {
-        LanguageRow(
-            language: entry.language, pack: entry.pack, state: model.languages.state(of: entry.pack),
-            isActive: entry.language == model.language, isBundled: model.languages.isBundled(entry.pack),
+        let isOptional = model.languages.isOptional(entry.language)
+        return LanguageRow(
+            language: entry.language, pack: entry.pack, state: model.languages.state(of: entry.language),
+            isActive: entry.language == model.language, isBundled: model.languages.isBundled(entry.pack), isOptional: isOptional,
             select: { model.select(entry.language) },
-            download: { model.languages.download(entry.pack) },
+            download: { if isOptional { model.add(entry.language) } else { model.languages.download(entry.pack) } },
             cancel: { model.languages.cancelDownload(of: entry.pack) },
-            remove: { packToRemove = entry.pack })
+            // Adding it back is instant, so there is nothing to confirm.
+            remove: { if isOptional { model.remove(entry.language) } else { packToRemove = entry.pack } })
     }
 }
 
@@ -76,10 +78,14 @@ private struct LanguageRow: View {
     let state: LanguageStore.State
     let isActive: Bool
     let isBundled: Bool
+    /// In the app's own file, but only listed as installed once added.
+    let isOptional: Bool
     let select: () -> Void
     let download: () -> Void
     let cancel: () -> Void
     let remove: () -> Void
+
+    private var canRemove: Bool { !isBundled || isOptional }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -93,14 +99,16 @@ private struct LanguageRow: View {
         .frame(minHeight: 36)
         .accessibilityElement(children: .contain)
         .contextMenu {
-            if state == .installed, !isBundled { Button("Remove…", action: remove) }
+            if state == .installed, canRemove { Button("Remove…", action: remove) }
         }
     }
 
     private var detail: String {
         if case .failed(let error) = state { return error.message }
         var parts = language.nativeName == language.name ? [] : [language.nativeName]
-        if state != .installed {
+        if state != .installed, isOptional {
+            parts.append("No download needed")
+        } else if state != .installed {
             parts.append(pack.size.formatted(.byteCount(style: .file)))
             let others = pack.languages.filter { $0 != language }
             if !others.isEmpty { parts.append("Includes \(names(others))") }
@@ -115,14 +123,15 @@ private struct LanguageRow: View {
     @ViewBuilder private var action: some View {
         switch state {
         case .available:
-            Button("Download", action: download).accessibilityLabel("Download \(language.name)")
+            let verb = isOptional ? "Add" : "Download"
+            Button(verb, action: download).accessibilityLabel("\(verb) \(language.name)")
         case .failed:
             Button("Try Again", action: download).accessibilityLabel("Download \(language.name) again")
         case .downloading(let fraction):
             ProgressView(value: fraction).frame(width: 80).accessibilityLabel("Downloading \(language.name)")
             Button("Cancel", action: cancel).accessibilityLabel("Cancel downloading \(language.name)")
         case .installed:
-            if !isBundled {
+            if canRemove {
                 Button("Remove", systemImage: "trash", action: remove)
                     .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.secondary)
                     .help("Remove").accessibilityLabel("Remove \(language.name)")

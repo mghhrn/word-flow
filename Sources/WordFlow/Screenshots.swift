@@ -80,12 +80,30 @@ enum Screenshots {
             try? await Task.sleep(for: .milliseconds(600))
             save([window], folder.appending(path: "settings-\(item.label.lowercased())-\(appearance).png"))
         }
+        await captureSearch(for: "russian", in: window, tabs, folder.appending(path: "settings-languages-search-\(appearance).png"))
         tabs.selectedTabViewItemIndex = 0
         model.settings.holdKey = .fn
         try? await Task.sleep(for: .milliseconds(600))
         save([window], folder.appending(path: "settings-general-fn-\(appearance).png"))
         model.settings.holdKey = .rightCommand
         window.close()
+    }
+
+    private static func captureSearch(for text: String, in window: NSWindow, _ tabs: NSTabViewController, _ file: URL) async {
+        guard let index = tabs.tabViewItems.firstIndex(where: { $0.label == "Languages" }) else { return }
+        tabs.selectedTabViewItemIndex = index
+        try? await Task.sleep(for: .milliseconds(600))
+        guard let field = window.contentView.flatMap(searchField) else { return }
+        for query in [text, ""] {
+            field.stringValue = query
+            field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field))
+            try? await Task.sleep(for: .milliseconds(400))
+            if !query.isEmpty { save([window], file) }
+        }
+    }
+
+    private static func searchField(in view: NSView) -> NSSearchField? {
+        (view as? NSSearchField) ?? view.subviews.lazy.compactMap(searchField).first
     }
 
     @MainActor private final class Level { var value: Float = 0 }

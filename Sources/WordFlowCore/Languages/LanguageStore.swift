@@ -13,6 +13,8 @@ public final class LanguageStore {
 
     public let catalogue: Catalogue
     public private(set) var states: [Pack.ID: State] = [:]
+    /// The optional languages (see `isOptional`) the user has added.
+    public private(set) var added: Set<String>
     @ObservationIgnored private let installer: PackInstaller
     @ObservationIgnored private let downloader: any PackDownloading
     @ObservationIgnored private let bundled: URL
@@ -20,12 +22,13 @@ public final class LanguageStore {
 
     /// `bundled` is the folder of models inside the app.
     public init(
-        catalogue: Catalogue = .shared, bundled: URL,
+        catalogue: Catalogue = .shared, bundled: URL, added: Set<String> = [],
         installer: PackInstaller = PackInstaller(folder: PackInstaller.defaultFolder),
         downloader: any PackDownloading = PackDownloader()
     ) {
         self.catalogue = catalogue
         self.bundled = bundled
+        self.added = added
         self.installer = installer
         self.downloader = downloader
         installer.removeLeftovers()
@@ -37,9 +40,26 @@ public final class LanguageStore {
     public func isBundled(_ pack: Pack) -> Bool { pack.id == Catalogue.bundledPack }
     public func state(of pack: Pack) -> State { states[pack.id] ?? .available }
 
+    /// English shares its file with languages few people need. Those are listed as available until the user adds them.
+    public func isOptional(_ language: Language) -> Bool {
+        language.code != Catalogue.fallbackLanguage && catalogue.pack(containing: language.code).map(isBundled) == true
+    }
+
+    public func state(of language: Language) -> State {
+        if isOptional(language), !added.contains(language.code) { return .available }
+        return catalogue.pack(containing: language.code).map { state(of: $0) } ?? .available
+    }
+
+    /// Instant, because the file is already here.
+    public func add(_ language: Language) {
+        if isOptional(language) { added.insert(language.code) }
+    }
+
+    public func remove(_ language: Language) { added.remove(language.code) }
+
     /// Sorted by name, the way they are listed everywhere.
     public var installedLanguages: [Language] {
-        catalogue.packs.filter { state(of: $0) == .installed }.flatMap(\.languages).sorted { $0.name < $1.name }
+        catalogue.languages.filter { state(of: $0) == .installed }.sorted { $0.name < $1.name }
     }
 
     public func model(for pack: Pack) -> SpeechModel {
