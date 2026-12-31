@@ -6,8 +6,10 @@ import Testing
 private final class FakeRecorder: AudioRecording {
     let log = Mutex<[String]>([])
     let failure: RecorderError?
-    init(failure: RecorderError? = nil) { self.failure = failure }
+    let hearing: Mutex<Bool>
+    init(failure: RecorderError? = nil, hearing: Bool = true) { self.failure = failure; self.hearing = Mutex(hearing) }
     var level: Float { 0 }
+    var isHearing: Bool { hearing.withLock { $0 } }
     func start(device: String?) async throws {
         log.withLock { $0.append("start") }
         if let failure { throw failure }
@@ -116,6 +118,35 @@ struct DictationControllerTests {
         try await Task.sleep(for: .milliseconds(600))
         #expect(await engine.steps == steps)
         #expect(world.inserter.inserted == ["one/en/a"])
+    }
+
+    @Test func showsRecordingOnlyOnceTheMicrophoneHears() async throws {
+        let recorder = FakeRecorder(hearing: false)
+        let c = controller(recorder, FakeEngine([("one", .zero)]))
+        await c.handle(.start)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(c.phase == .idle)
+        recorder.hearing.withLock { $0 = true }
+        for _ in 0..<400 where c.phase != .recording { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(c.phase == .recording)
+        await c.handle(.finish)
+        try await settle(c)
+        #expect(world.inserter.inserted == ["one/en/a"])
+    }
+
+    @Test(arguments: [HoldKeyMachine.Action.finish, .cancel])
+    func neverShowsRecordingAfterAnEarlyRelease(_ end: HoldKeyMachine.Action) async throws {
+        let recorder = FakeRecorder(hearing: false)
+        let c = controller(recorder, FakeEngine([("one", .zero)]))
+        await c.handle(.start)
+        await c.handle(end)
+        recorder.hearing.withLock { $0 = true }
+        for _ in 0..<20 {
+            #expect(c.phase != .recording)
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(c.phase == .idle)
+        #expect(recorder.log.withLock { $0 } == ["start", end == .cancel ? "cancel" : "stop"])
     }
 
     @Test func cancelInsertsNothing() async throws {

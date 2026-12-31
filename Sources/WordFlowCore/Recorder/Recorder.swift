@@ -14,6 +14,8 @@ public protocol AudioRecording: Sendable {
     func cancel() async
     /// The current voice level, 0...1.
     var level: Float { get }
+    /// Whether sound is arriving. A Bluetooth microphone can take a while after `start`.
+    var isHearing: Bool { get }
 }
 
 public enum RecorderError: Error { case noMicrophone, cannotStart }
@@ -23,9 +25,25 @@ public actor Recorder: AudioRecording {
     public static let sampleRate = 16_000.0
 
     private struct Segment { var samples: [Float]; var rate: Double }
-    private struct Capture {
+    struct Capture {
+        /// How long pure silence may last before it counts as a muted microphone instead of one waking up.
+        static let patience = Duration.seconds(1)
+
         var samples: [Float] = []
         var level: Float = 0
+        private var firstArrival: ContinuousClock.Instant?
+        private var hasSound = false
+
+        /// Real microphones always carry some noise, so exact zeros mean that one is still waking up.
+        mutating func arrived(rms: Float, at now: ContinuousClock.Instant = .now) {
+            firstArrival = firstArrival ?? now
+            if rms > 0 { hasSound = true }
+            level = Recorder.meter(rms: rms)
+        }
+
+        func isHearing(at now: ContinuousClock.Instant = .now) -> Bool {
+            hasSound || firstArrival.map { now - $0 >= Self.patience } ?? false
+        }
     }
 
     private let queue = DispatchSerialQueue(label: "Recorder", qos: .userInteractive)
@@ -46,6 +64,7 @@ public actor Recorder: AudioRecording {
     public init() {}
 
     public nonisolated var level: Float { capture.withLock { $0.level } }
+    public nonisolated var isHearing: Bool { capture.withLock { $0.isHearing() } }
 
     public func start(device uid: String?) throws {
         stopDevice()
@@ -160,7 +179,7 @@ public actor Recorder: AudioRecording {
                 energy += value * value
                 capture.samples.append(value)
             }
-            capture.level = Self.meter(rms: (energy / Float(max(frames, 1))).squareRoot())
+            capture.arrived(rms: (energy / Float(max(frames, 1))).squareRoot())
         }
     }
 

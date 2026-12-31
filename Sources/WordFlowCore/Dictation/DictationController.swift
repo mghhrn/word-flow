@@ -58,6 +58,7 @@ public final class DictationController {
         public static let notInserted = Notice("Not inserted. Copy it from the menu bar")
     }
 
+    /// True once the microphone really hears something, so that nobody starts to speak too early.
     public private(set) var isRecording = false
     private var unfinished = 0
     public var phase: Phase { isRecording ? .recording : unfinished > 0 ? .processing : .idle }
@@ -76,6 +77,7 @@ public final class DictationController {
     /// Works on the recording while it goes on, so that less is left to do at the end. Nothing of it is shown.
     private var draft = Draft()
     private var workingAhead: Task<Void, Never>?
+    private var listening: Task<Void, Never>?
     private var modelToLoad: SpeechModel?
     private var lastEngineWork: Task<Void, Never>?
     private var lastInsertion: Task<Void, Never>?
@@ -118,14 +120,27 @@ public final class DictationController {
         let pressed = ContinuousClock.now
         if await surroundings.isSecure() { return onNotice(.secure) }
         current = plan
-        isRecording = true
         do {
             try await recorder.start(device: plan.microphone)
             Self.timing.info("microphone on after \(Self.milliseconds(since: pressed)) ms")
+            listen(since: pressed)
             workAhead(plan)
         } catch {
             endRecording()
             onNotice(error as? RecorderError == .noMicrophone ? .noMicrophone : .microphoneFailed)
+        }
+    }
+
+    /// In the background, because the key may be released before the microphone is ready.
+    private func listen(since pressed: ContinuousClock.Instant) {
+        listening = Task { [recorder] in
+            while !recorder.isHearing {
+                try? await Task.sleep(for: .milliseconds(10))
+                guard !Task.isCancelled else { return }
+            }
+            guard !Task.isCancelled else { return }
+            isRecording = true
+            Self.timing.info("sound arriving after \(Self.milliseconds(since: pressed)) ms")
         }
     }
 
@@ -162,6 +177,7 @@ public final class DictationController {
         guard let plan = current else { return }
         let released = ContinuousClock.now
         unfinished += 1
+        listening?.cancel()
         isRecording = false
         workingAhead?.cancel()
         let samples = await recorder.stop()
@@ -194,6 +210,8 @@ public final class DictationController {
     private func endRecording() {
         workingAhead?.cancel()
         workingAhead = nil
+        listening?.cancel()
+        listening = nil
         isRecording = false
         current = nil
         if let model = modelToLoad {
