@@ -8,6 +8,8 @@
 
 Private dictation for the Mac, in almost any app. Your voice and text never leave your computer.
 
+**[Download for Mac](https://github.com/mghhrn/word-flow/releases/latest)**
+
 macOS 26 or later · Apple Silicon · Free and open source
 
 <picture>
@@ -57,7 +59,20 @@ Press Escape while speaking to cancel. If the text ends up in the wrong place, t
 
 ## Install
 
-There is no ready-made download yet, so you build the app yourself. You need an Apple Silicon Mac with macOS 26 or later, Apple's Command Line Tools with the macOS 26.5 SDK, and [Homebrew](https://brew.sh).
+You need an Apple Silicon Mac (M1 or newer) with macOS 26 or later.
+
+1. Download the disk image from the [latest release](https://github.com/mghhrn/word-flow/releases/latest), open it, and drag Word Flow to Applications.
+2. Open Word Flow. macOS says it could not verify the app, because it is not notarized by Apple. Click Done, not Move to Trash.
+3. In System Settings > Privacy & Security, scroll down to Security and click Open Anyway next to the message about Word Flow. The button is there for about an hour. If it is gone, repeat step 2.
+4. Allow the two permissions Word Flow asks for:
+   - **Microphone**: to hear you while the key is held.
+   - **Accessibility**: to notice the key and insert the text.
+
+If you would rather not run an app Apple hasn't checked, build it yourself.
+
+### Build from source
+
+You need Apple's Command Line Tools with the macOS 26.5 SDK, and [Homebrew](https://brew.sh).
 
 ```bash
 brew install rust
@@ -66,10 +81,7 @@ cd word-flow
 scripts/build-app.sh
 ```
 
-The first run also fetches the pinned engine source and the built-in models into `vendor/`. Move `build/Word Flow.app` to `/Applications` and open it. It asks for two permissions, both in System Settings > Privacy & Security:
-
-- **Microphone**: to hear you while the key is held.
-- **Accessibility**: to notice the key and insert the text.
+The first run also fetches the pinned engine source and the built-in models into `vendor/`. Move `build/Word Flow.app` to `/Applications` and open it.
 
 If you plan to rebuild it, set up [signing](#signing) first, so macOS remembers the permissions.
 
