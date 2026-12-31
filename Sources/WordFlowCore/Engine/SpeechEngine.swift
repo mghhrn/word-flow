@@ -41,24 +41,31 @@ extension SpeechEngine {
 /// Stretches of one dictation that were recognized while it was still being spoken. In memory only.
 public final class Draft: Sendable {
     enum Kind { case piece, passage }
-    private struct Entry { var kind: Kind; var range: Range<Int>; var text: String }
+    private struct Entry { var kind: Kind; var stretch: PauseSplitter.Stretch; var words: [RecognizedWord] }
     private let entries = Mutex<[Entry]>([])
+    private let reused = Atomic(0)
+
+    /// How many stretches were recognized, and how often one was used again. Says nothing about the content.
+    public var counts: (recognized: Int, reused: Int) { (entries.withLock { $0.count }, reused.load(ordering: .relaxed)) }
 
     /// The edges of a stretch move a little as more is heard. They lie in silence, so this much is harmless.
     private static let tolerance = PauseSplitter.sampleRate / 10
 
     public init() {}
 
-    func text(_ kind: Kind, _ range: Range<Int>) -> String? {
-        entries.withLock { entries in
+    func words(_ kind: Kind, _ stretch: PauseSplitter.Stretch) -> [RecognizedWord]? {
+        let words = entries.withLock { entries in
             entries.last {
-                $0.kind == kind && abs($0.range.lowerBound - range.lowerBound) <= Self.tolerance
-                    && abs($0.range.upperBound - range.upperBound) <= Self.tolerance
-            }?.text
+                $0.kind == kind && $0.stretch.startsMidSpeech == stretch.startsMidSpeech && $0.stretch.endsMidSpeech == stretch.endsMidSpeech
+                    && abs($0.stretch.range.lowerBound - stretch.range.lowerBound) <= Self.tolerance
+                    && abs($0.stretch.range.upperBound - stretch.range.upperBound) <= Self.tolerance
+            }?.words
         }
+        if words != nil { reused.add(1, ordering: .relaxed) }
+        return words
     }
 
-    func note(_ kind: Kind, _ range: Range<Int>, _ text: String) {
-        entries.withLock { $0.append(Entry(kind: kind, range: range, text: text)) }
+    func note(_ kind: Kind, _ stretch: PauseSplitter.Stretch, _ words: [RecognizedWord]) {
+        entries.withLock { $0.append(Entry(kind: kind, stretch: stretch, words: words)) }
     }
 }

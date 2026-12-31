@@ -49,15 +49,20 @@ public actor TinyASREngine: SpeechEngine {
     public func workAhead(_ samples: [Float], language: String, words: [String], draft: Draft) throws -> Bool {
         guard handle != nil, mode == .checked else { return false }
         let context = words.joined(separator: " ")
-        let pieces = PauseSplitter.pieces(samples)
+        let pieces = PauseSplitter.stretches(samples)
         let isLastClosed = PauseSplitter.isLastClosed(pieces, of: samples)
-        for range in isLastClosed ? pieces[...] : pieces.dropLast() where draft.text(.piece, range) == nil {
-            _ = try piece(range, samples, language, context, draft)
+        // What follows a cut in steady speech must have been heard as well.
+        func isHeard(_ stretch: PauseSplitter.Stretch) -> Bool {
+            !stretch.endsMidSpeech || stretch.range.upperBound + PauseSplitter.Stretch.context <= samples.count
+        }
+        for stretch in isLastClosed ? pieces[...] : pieces.dropLast()
+        where isHeard(stretch) && draft.words(.piece, stretch) == nil {
+            _ = try piece(stretch, samples, language, context, draft)
             return true
         }
         for passage in PauseSplitter.passages(pieces, isLastClosed: isLastClosed)
-        where passage.isClosed && passage.pieces.count > 1 && draft.text(.passage, passage.range) == nil {
-            _ = try self.passage(passage.range, isLast: false, samples, language, context, draft)
+        where passage.isClosed && passage.pieces.count > 1 && isHeard(passage.whole) && draft.words(.passage, passage.whole) == nil {
+            _ = try self.passage(passage.whole, isLast: false, samples, language, context, draft)
             return true
         }
         return false
@@ -72,21 +77,41 @@ public actor TinyASREngine: SpeechEngine {
         case .session:
             return TranscriptJoiner.text(try recognizeLive(samples, language, context), language: language)
         case .split:
-            let pieces = try PauseSplitter.pieces(samples).map { try piece($0, samples, language, context, draft) }
-            return TranscriptJoiner.join(pieces, language: language)
+            let stretches = PauseSplitter.stretches(samples)
+            let pieces = try stretches.map { try piece($0, samples, language, context, draft) }
+            return TranscriptJoiner.join(texts(pieces, stretches, language), language: language)
         case .checked:
-            let passages = PauseSplitter.passages(PauseSplitter.pieces(samples), isLastClosed: true)
-            return TranscriptJoiner.joinPassages(try passages.enumerated().map { i, passage in
-                let pieces = try passage.pieces.map { try piece($0, samples, language, context, draft) }
-                let joined = TranscriptJoiner.join(pieces, language: language)
+            let passages = PauseSplitter.passages(PauseSplitter.stretches(samples), isLastClosed: true)
+            // Passages that meet in the middle of steady speech are put together before anything else.
+            var runs: [[PauseSplitter.Passage]] = []
+            for passage in passages {
+                if passage.whole.startsMidSpeech, !runs.isEmpty { runs[runs.count - 1].append(passage) } else { runs.append([passage]) }
+            }
+            return TranscriptJoiner.joinPassages(try runs.map { run in
+                let stretches = run.flatMap(\.pieces)
+                let pieces = try stretches.map { try piece($0, samples, language, context, draft) }
+                let joined = TranscriptJoiner.join(texts(pieces, stretches, language), language: language)
                 guard pieces.count > 1 else { return joined }
                 // Pieces lose no words but end a sentence at every pause. A whole passage has better
                 // punctuation but can lose the speech after a pause.
-                let isLast = i == passages.count - 1
-                let whole = try self.passage(passage.range, isLast: isLast, samples, language, context, draft)
+                let wholes = try run.map { passage in
+                    guard passage.pieces.count > 1 else { return try piece(passage.pieces[0], samples, language, context, draft) }
+                    return try self.passage(passage.whole, isLast: passage == passages.last, samples, language, context, draft)
+                }
+                let whole = TranscriptJoiner.join(texts(wholes, run.map(\.whole), language), language: language)
                 return TranscriptJoiner.combine(pieces: joined, whole: whole, language: language)
             }, language: language)
         }
+    }
+
+    /// The text of each stretch, without what its neighbours in steady speech have heard too.
+    private func texts(_ words: [[RecognizedWord]], _ stretches: [PauseSplitter.Stretch], _ language: String) -> [String] {
+        var words = words
+        for i in stretches.indices.dropLast() where stretches[i].endsMidSpeech {
+            let cut = Double(stretches[i].range.upperBound) / Double(PauseSplitter.sampleRate)
+            (words[i], words[i + 1]) = TranscriptJoiner.overlap(words[i], words[i + 1], at: cut)
+        }
+        return words.map { TranscriptJoiner.text($0, language: language) }
     }
 
     private func whole(_ samples: [Float], _ language: String, _ context: String) throws -> String {
@@ -94,27 +119,41 @@ public actor TinyASREngine: SpeechEngine {
     }
 
     private func passage(
-        _ range: Range<Int>, isLast: Bool, _ samples: [Float], _ language: String, _ context: String, _ draft: Draft
-    ) throws -> String {
-        if let text = draft.text(.passage, range) { return text }
+        _ stretch: PauseSplitter.Stretch, isLast: Bool, _ samples: [Float], _ language: String, _ context: String, _ draft: Draft
+    ) throws -> [RecognizedWord] {
+        if let words = draft.words(.passage, stretch) { return words }
         // The engine hears a little better with the quiet before and after the speech left in.
         let quiet = PauseSplitter.sampleRate
-        let start = range.lowerBound <= 2 * quiet ? 0 : range.lowerBound
-        let end = isLast ? min(samples.count, range.upperBound + quiet) : range.upperBound
-        let text = try whole(Array(samples[start..<end]), language, context)
-        draft.note(.passage, range, text)
-        return text
+        let heard = stretch.withContext(in: samples.count)
+        let start = heard.lowerBound <= 2 * quiet ? 0 : heard.lowerBound
+        let end = isLast ? min(samples.count, heard.upperBound + quiet) : heard.upperBound
+        let found = try recognize(Self.leadIn + samples[start..<end], language, context, beam: 0)
+        let words = placed(found, at: start)
+        draft.note(.passage, stretch, words)
+        return words
     }
 
-    private func piece(_ range: Range<Int>, _ samples: [Float], _ language: String, _ context: String, _ draft: Draft) throws -> String {
-        if let text = draft.text(.piece, range) { return text }
-        let piece = Self.leadIn + samples[range]
+    private func piece(_ stretch: PauseSplitter.Stretch, _ samples: [Float], _ language: String, _ context: String, _ draft: Draft) throws -> [RecognizedWord] {
+        if let words = draft.words(.piece, stretch) { return words }
+        let heard = stretch.withContext(in: samples.count)
+        let piece = Self.leadIn + samples[heard]
         var found = try recognize(piece, language, context, beam: 0)
         // The wider search sometimes returns nothing where the simple one hears the words.
         if found.isEmpty { found = try recognize(piece, language, context, beam: 1) }
-        let text = TranscriptJoiner.text(found, language: language)
-        draft.note(.piece, range, text)
-        return text
+        let words = placed(found, at: heard.lowerBound)
+        draft.note(.piece, stretch, words)
+        return words
+    }
+
+    /// Gives words their time in the recording, for audio that was taken from `start` on.
+    private func placed(_ words: [RecognizedWord], at start: Int) -> [RecognizedWord] {
+        let offset = Double(start - Self.leadIn.count) / Double(PauseSplitter.sampleRate)
+        return words.map { word in
+            var word = word
+            word.start += offset
+            word.end += offset
+            return word
+        }
     }
 
     /// Speech right at the start can be missed without a little silence before it.

@@ -6,6 +6,8 @@ struct RecognizedWord: Decodable, Equatable {
     var start: Double = 0
     var end: Double = 0
     var join: Bool?
+
+    var middle: Double { (start + end) / 2 }
 }
 
 /// Turns recognized words and pieces into one text.
@@ -16,6 +18,20 @@ enum TranscriptJoiner {
     static func usesSpaces(_ language: String) -> Bool {
         let base = language.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? language
         return !unspaced.contains(base.lowercased())
+    }
+
+    /// Joins two recognitions of steady speech that overlap around a cut: goes over from one to the other at a word
+    /// both of them heard. A word right on the cut would otherwise get lost or be there twice.
+    static func overlap(_ left: [RecognizedWord], _ right: [RecognizedWord], at cut: Double) -> (left: [RecognizedWord], right: [RecognizedWord]) {
+        var best: (left: Int, right: Int, cost: Double)?
+        for (i, l) in left.enumerated() where abs(l.middle - cut) < 1.5 && !bare(l.text).isEmpty {
+            for (j, r) in right.enumerated() where abs(l.middle - r.middle) < 0.3 && bare(l.text) == bare(r.text) {
+                let cost = abs(l.middle - cut) + 2 * abs(l.middle - r.middle)
+                if cost < best?.cost ?? .infinity { best = (i, j, cost) }
+            }
+        }
+        if let best { return (Array(left[...best.left]), Array(right[(best.right + 1)...])) }
+        return (left.filter { $0.middle < cut }, right.filter { $0.middle >= cut })
     }
 
     static func text(_ words: [RecognizedWord], language: String) -> String {

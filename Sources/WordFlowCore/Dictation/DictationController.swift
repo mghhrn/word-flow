@@ -168,6 +168,7 @@ public final class DictationController {
 
         let engine = engine
         let draft = draft
+        let ahead = draft.counts.recognized
         var text: String?
         let previousInsertion = lastInsertion
         let recognition = enqueue {
@@ -182,7 +183,7 @@ public final class DictationController {
             await previousInsertion?.value
             if let text {
                 let seconds = Double(samples.count) / 16_000
-                Self.timing.info("\(seconds, format: .fixed(precision: 1)) s of speech ready after \(Self.milliseconds(since: released)) ms")
+                Self.timing.info("\(seconds, format: .fixed(precision: 1)) s of speech ready after \(Self.milliseconds(since: released)) ms, \(ahead) steps done ahead, \(draft.counts.recognized - ahead) at the end")
                 await self.insert(text, plan, released: released)
             }
             unfinished -= 1

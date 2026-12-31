@@ -41,6 +41,23 @@ struct PauseSplitterTests {
         #expect(pieces[0].upperBound >= Int(1.5 * 16_000))
     }
 
+    /// Six seconds, a gap too short to be a pause, and again.
+    @Test func steadySpeechIsCutBetweenWords() {
+        let all = audio([(true, 6), (false, 0.2), (true, 6), (false, 0.2), (true, 6)])
+        let pieces = PauseSplitter.pieces(all)
+        #expect(pieces.count == 3)
+        #expect(zip(pieces, pieces.dropFirst()).allSatisfy { $0.upperBound == $1.lowerBound })
+        #expect((96_000...99_200).contains(pieces[0].upperBound))
+        #expect((195_200...198_400).contains(pieces[1].upperBound))
+        let stretches = PauseSplitter.stretches(all)
+        #expect(stretches.map(\.startsMidSpeech) == [false, true, true])
+        #expect(stretches.map(\.endsMidSpeech) == [true, true, false])
+        #expect(stretches[1].withContext(in: all.count) == pieces[1].lowerBound - 24_000..<pieces[1].upperBound + 24_000)
+        #expect(stretches[2].withContext(in: all.count).upperBound == pieces[2].upperBound)
+        // The first cut is already there, in the same place, once enough was heard.
+        #expect(PauseSplitter.pieces(Array(all.prefix(160_000))).first == pieces[0])
+    }
+
     @Test func loneShortWordIsKept() {
         #expect(PauseSplitter.pieces(audio([(false, 0.5), (true, 0.12), (false, 0.5)])).count == 1)
     }
@@ -57,7 +74,9 @@ struct PauseSplitterTests {
 }
 
 struct PassageTests {
-    private func pieces(_ seconds: [(Double, Double)]) -> [Range<Int>] { seconds.map { Int($0.0 * 16_000)..<Int($0.1 * 16_000) } }
+    private func pieces(_ seconds: [(Double, Double)]) -> [PauseSplitter.Stretch] {
+        seconds.map { .init(range: Int($0.0 * 16_000)..<Int($0.1 * 16_000)) }
+    }
 
     @Test func shortDictationIsOnePassage() {
         let all = pieces([(0, 3), (3.5, 7)])
@@ -88,10 +107,12 @@ struct PassageTests {
 
     @Test func draftForgivesSmallShiftsOnly() {
         let draft = Draft()
-        draft.note(.piece, 16_000..<32_000, "one")
-        #expect(draft.text(.piece, 16_800..<31_000) == "one")
-        #expect(draft.text(.piece, 16_000..<36_000) == nil)
-        #expect(draft.text(.passage, 16_000..<32_000) == nil)
+        draft.note(.piece, .init(range: 16_000..<32_000), [RecognizedWord(text: "one")])
+        #expect(draft.words(.piece, .init(range: 16_800..<31_000))?.map(\.text) == ["one"])
+        #expect(draft.words(.piece, .init(range: 16_000..<36_000)) == nil)
+        #expect(draft.words(.passage, .init(range: 16_000..<32_000)) == nil)
+        // A pause that turned out not to be one.
+        #expect(draft.words(.piece, .init(range: 16_000..<32_000, endsMidSpeech: true)) == nil)
     }
 }
 
@@ -153,6 +174,23 @@ struct TranscriptJoinerTests {
     @Test func joinFlagWins() {
         #expect(TranscriptJoiner.text(words([("ខ្មែ", false), ("រ", true), ("ល្អ", false)]), language: "km") == "ខ្មែរ ល្អ")
         #expect(TranscriptJoiner.text(words([("今", false), ("天", true), ("好", true)]), language: "zh-Hans") == "今天好")
+    }
+
+    @Test func steadySpeechIsJoinedAtAWordBothSidesHeard() {
+        func heard(_ list: [(String, Double)]) -> [RecognizedWord] { list.map { RecognizedWord(text: $0.0, start: $0.1, end: $0.1 + 0.2) } }
+        func joined(_ left: [(String, Double)], _ right: [(String, Double)]) -> String {
+            let sides = TranscriptJoiner.overlap(heard(left), heard(right), at: 5)
+            return (sides.left + sides.right).map(\.text).joined(separator: " ")
+        }
+        // "saw" lies on the cut, a little later for one side than for the other.
+        #expect(joined([("we", 4.4), ("saw", 4.95), ("that", 5.3)], [("we", 4.4), ("saw", 4.85), ("that", 5.3), ("it", 5.6)]) == "we saw that it")
+        // The outermost words of each side are the least certain.
+        #expect(joined([("we", 4.4), ("saw", 4.8), ("the", 6)], [("he", 4.4), ("saw", 4.8), ("that", 5.3)]) == "we saw that")
+        // Nothing in common: everything up to the cut, and everything after it.
+        #expect(joined([("one", 4.2), ("two", 5.2)], [("ten", 4.3), ("six", 5.3)]) == "one six")
+        // The same word at another time is another word.
+        #expect(joined([("so", 4.0)], [("so", 5.4), ("it", 5.7)]) == "so so it")
+        #expect(joined([], []) == "")
     }
 
     @Test func spaceBeforeContinuedText() {

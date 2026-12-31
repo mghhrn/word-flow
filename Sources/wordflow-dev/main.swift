@@ -174,10 +174,13 @@ func ahead(_ folder: URL) async throws {
             }
         }
         var plain = "", early = ""
+        let before = draft.counts.recognized
+        let pieces = PauseSplitter.pieces(samples).map { Double($0.count) / 16_000 }
         let left = try await clock.measure { early = try await engine.transcribe(samples, language: "en", words: [], draft: draft) }
         let all = try await clock.measure { plain = try await engine.transcribe(samples, language: "en", words: []) }
         let ms = { (d: Duration) in Int(d / .milliseconds(1)) }
         print("\(name)  \(String(format: "%.1f", Double(samples.count) / 16_000)) s: at the end \(ms(left)) ms instead of \(ms(all)), longest step \(ms(longestStep)), all steps \(ms(ahead))  \(plain == early ? "same text" : "DIFFERENT\n  plain \(plain)\n  early \(early)")")
+        print("  \(pieces.count) pieces, longest \(String(format: "%.1f", pieces.max() ?? 0)) s; recognized ahead \(before), at the end \(draft.counts.recognized - before)")
         if name == "all in one" { print(early) }
     }
 }

@@ -11,9 +11,30 @@ public enum PauseSplitter {
     static let shortestFrames = 8  // 0.16 s
     /// Quiet kept around each piece.
     static let marginFrames = 12  // 0.24 s
+    /// Someone who speaks without pausing is cut at the quietest moment between these lengths.
+    static let steadyFrames = 200...400  // 4 to 8 s
 
-    /// The stretches to recognize, in order. Empty when nobody spoke.
-    public static func pieces(_ samples: [Float]) -> [Range<Int>] {
+    /// Part of a recording that is recognized on its own.
+    struct Stretch: Equatable {
+        var range: Range<Int>
+        /// Cut without a pause, so what lies beyond must be heard too, to get the words at the edge right.
+        var startsMidSpeech = false
+        var endsMidSpeech = false
+
+        /// How much is heard beyond such a cut.
+        static let context = sampleRate * 3 / 2
+
+        func withContext(in count: Int) -> Range<Int> {
+            let start = startsMidSpeech ? max(0, range.lowerBound - Self.context) : range.lowerBound
+            let end = endsMidSpeech ? min(count, range.upperBound + Self.context) : range.upperBound
+            return start..<end
+        }
+    }
+
+    /// The pieces between pauses, in order. Empty when nobody spoke.
+    public static func pieces(_ samples: [Float]) -> [Range<Int>] { stretches(samples).map(\.range) }
+
+    static func stretches(_ samples: [Float]) -> [Stretch] {
         let levels = levels(samples)
         guard let threshold = threshold(levels) else { return [] }
         var speech: [Range<Int>] = []
@@ -26,27 +47,51 @@ public enum PauseSplitter {
         }
         speech = joiningShort(speech)
 
-        return speech.enumerated().map { i, range in
+        return speech.enumerated().flatMap { i, range in
             // Never past the middle of a pause, so no sound is recognized twice.
             let floor = i == 0 ? 0 : (speech[i - 1].upperBound + range.lowerBound) / 2
             let ceiling = i == speech.count - 1 ? levels.count : (range.upperBound + speech[i + 1].lowerBound) / 2
             let start = max(floor, range.lowerBound - marginFrames)
             let end = min(ceiling, range.upperBound + marginFrames)
-            return start * frame..<min(end * frame, samples.count)
+            let parts = cuttingSteadySpeech(start..<end, levels)
+            return parts.enumerated().map { i, part in
+                Stretch(
+                    range: part.lowerBound * frame..<min(part.upperBound * frame, samples.count),
+                    startsMidSpeech: i > 0, endsMidSpeech: i < parts.count - 1)
+            }
         }
+    }
+
+    /// Depends only on where the stretch begins, so the cuts stay where they are as more is heard.
+    private static func cuttingSteadySpeech(_ range: Range<Int>, _ levels: [Float]) -> [Range<Int>] {
+        let window = 8  // 0.16 s, about the gap between two words
+        var result: [Range<Int>] = []
+        var start = range.lowerBound
+        while range.upperBound - start > steadyFrames.upperBound {
+            let candidates = start + steadyFrames.lowerBound...start + steadyFrames.upperBound - window
+            let quietest = candidates.min { levels[$0..<$0 + window].reduce(0, +) < levels[$1..<$1 + window].reduce(0, +) }!
+            result.append(start..<quietest + window / 2)
+            start = quietest + window / 2
+        }
+        return result + [start..<range.upperBound]
     }
 
     /// Neighbouring pieces that are recognized together for the sake of their punctuation.
     struct Passage: Equatable {
-        var pieces: [Range<Int>]
+        var pieces: [Stretch]
         /// More speech cannot change it.
         var isClosed = false
-        var range: Range<Int> { pieces[0].lowerBound..<pieces[pieces.count - 1].upperBound }
+        var whole: Stretch {
+            let first = pieces[0], last = pieces[pieces.count - 1]
+            return Stretch(
+                range: first.range.lowerBound..<last.range.upperBound,
+                startsMidSpeech: first.startsMidSpeech, endsMidSpeech: last.endsMidSpeech)
+        }
     }
 
     /// Groups pieces into passages, so that little is left to do when a long dictation ends. A passage ends at a
     /// longer pause once it has some length, or at any pause when it gets too long.
-    static func passages(_ pieces: [Range<Int>], isLastClosed: Bool) -> [Passage] {
+    static func passages(_ pieces: [Stretch], isLastClosed: Bool) -> [Passage] {
         var result: [Passage] = []
         for (i, piece) in pieces.enumerated() {
             if let last = result.last, !last.isClosed {
@@ -55,9 +100,9 @@ public enum PauseSplitter {
                 result.append(Passage(pieces: [piece]))
             }
             guard i + 1 < pieces.count || isLastClosed else { break }
-            let length = result[result.count - 1].range.count
-            let pause = i + 1 < pieces.count ? pieces[i + 1].lowerBound - piece.upperBound : 0
-            if length >= 16 * sampleRate || (length >= 8 * sampleRate && pause >= sampleRate / 4) {
+            let length = result[result.count - 1].whole.range.count
+            let pause = i + 1 < pieces.count ? pieces[i + 1].range.lowerBound - piece.range.upperBound : 0
+            if length >= 12 * sampleRate || (length >= 8 * sampleRate && pause >= sampleRate / 4) {
                 result[result.count - 1].isClosed = true
             }
         }
@@ -65,9 +110,9 @@ public enum PauseSplitter {
     }
 
     /// Whether a pause already follows the last piece, so that it is complete.
-    static func isLastClosed(_ pieces: [Range<Int>], of samples: [Float]) -> Bool {
+    static func isLastClosed(_ pieces: [Stretch], of samples: [Float]) -> Bool {
         guard let last = pieces.last else { return false }
-        return samples.count - last.upperBound >= (pauseFrames - marginFrames) * frame
+        return samples.count - last.range.upperBound >= (pauseFrames - marginFrames) * frame
     }
 
     private static func joiningShort(_ ranges: [Range<Int>]) -> [Range<Int>] {
