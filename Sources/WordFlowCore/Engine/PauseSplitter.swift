@@ -36,6 +36,40 @@ public enum PauseSplitter {
         }
     }
 
+    /// Neighbouring pieces that are recognized together for the sake of their punctuation.
+    struct Passage: Equatable {
+        var pieces: [Range<Int>]
+        /// More speech cannot change it.
+        var isClosed = false
+        var range: Range<Int> { pieces[0].lowerBound..<pieces[pieces.count - 1].upperBound }
+    }
+
+    /// Groups pieces into passages, so that little is left to do when a long dictation ends. A passage ends at a
+    /// longer pause once it has some length, or at any pause when it gets too long.
+    static func passages(_ pieces: [Range<Int>], isLastClosed: Bool) -> [Passage] {
+        var result: [Passage] = []
+        for (i, piece) in pieces.enumerated() {
+            if let last = result.last, !last.isClosed {
+                result[result.count - 1].pieces.append(piece)
+            } else {
+                result.append(Passage(pieces: [piece]))
+            }
+            guard i + 1 < pieces.count || isLastClosed else { break }
+            let length = result[result.count - 1].range.count
+            let pause = i + 1 < pieces.count ? pieces[i + 1].lowerBound - piece.upperBound : 0
+            if length >= 16 * sampleRate || (length >= 8 * sampleRate && pause >= sampleRate / 4) {
+                result[result.count - 1].isClosed = true
+            }
+        }
+        return result
+    }
+
+    /// Whether a pause already follows the last piece, so that it is complete.
+    static func isLastClosed(_ pieces: [Range<Int>], of samples: [Float]) -> Bool {
+        guard let last = pieces.last else { return false }
+        return samples.count - last.upperBound >= (pauseFrames - marginFrames) * frame
+    }
+
     private static func joiningShort(_ ranges: [Range<Int>]) -> [Range<Int>] {
         var result: [Range<Int>] = []
         var pendingStart: Int?

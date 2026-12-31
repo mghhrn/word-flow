@@ -35,19 +35,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func showSetup() {
         if setupWindow == nil {
-            let view = SetupView(model: model) { [weak self] in
-                self?.model.settings.hasFinishedSetup = true
-                self?.setupWindow?.close()
-            }
+            let view = SetupView(model: model) { [weak self] in self?.setupWindow?.close() }
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "Word Flow"
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
+            window.delegate = self
             window.center()
             setupWindow = window
         }
         NSApp.activate()
         setupWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    /// However it is closed, setup is over once both permissions are there.
+    func windowWillClose(_ notification: Notification) {
+        if model.permissions.allGranted { model.settings.hasFinishedSetup = true }
     }
 }
 

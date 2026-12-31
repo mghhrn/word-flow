@@ -56,6 +56,45 @@ struct PauseSplitterTests {
     }
 }
 
+struct PassageTests {
+    private func pieces(_ seconds: [(Double, Double)]) -> [Range<Int>] { seconds.map { Int($0.0 * 16_000)..<Int($0.1 * 16_000) } }
+
+    @Test func shortDictationIsOnePassage() {
+        let all = pieces([(0, 3), (3.5, 7)])
+        #expect(PauseSplitter.passages(all, isLastClosed: true) == [.init(pieces: all)])
+        #expect(PauseSplitter.passages([], isLastClosed: true).isEmpty)
+    }
+
+    @Test func endsAtALongerPauseOrWhenTooLong() {
+        let long = PauseSplitter.passages(pieces([(0, 5), (5.1, 9), (9.5, 12)]), isLastClosed: false)
+        #expect(long.map(\.pieces.count) == [2, 1])
+        #expect(long.map(\.isClosed) == [true, false])
+        let steady = PauseSplitter.passages(pieces([(0, 9), (9.1, 17), (17.1, 20)]), isLastClosed: false)
+        #expect(steady.map(\.pieces.count) == [2, 1])
+    }
+
+    /// What was closed early must stay the same as more is heard, or the early work would be wasted.
+    @Test func closedPassagesNeverChange() {
+        let all = pieces([(0, 4), (4.3, 9), (9.1, 11), (11.6, 15), (15.1, 21), (21.1, 29), (29.5, 30)])
+        let final = PauseSplitter.passages(all, isLastClosed: true)
+        #expect(final.flatMap(\.pieces) == all)
+        for count in 1...all.count {
+            for closed in [false, true] {
+                let early = PauseSplitter.passages(Array(all.prefix(count)), isLastClosed: closed).filter(\.isClosed)
+                #expect(Array(final.prefix(early.count)) == early)
+            }
+        }
+    }
+
+    @Test func draftForgivesSmallShiftsOnly() {
+        let draft = Draft()
+        draft.note(.piece, 16_000..<32_000, "one")
+        #expect(draft.text(.piece, 16_800..<31_000) == "one")
+        #expect(draft.text(.piece, 16_000..<36_000) == nil)
+        #expect(draft.text(.passage, 16_000..<32_000) == nil)
+    }
+}
+
 struct TranscriptJoinerTests {
     private func words(_ list: [(String, Bool)]) -> [RecognizedWord] { list.map { RecognizedWord(text: $0.0, join: $0.1) } }
 
@@ -99,6 +138,11 @@ struct TranscriptJoinerTests {
     ])
     func combiningKeepsEveryWord(_ pieces: String, _ whole: String, _ expected: String) {
         #expect(TranscriptJoiner.combine(pieces: pieces, whole: whole, language: "en") == expected)
+    }
+
+    @Test func passagesEndAsSentences() {
+        #expect(TranscriptJoiner.joinPassages(["It rained...", "Then it stopped...", "for good..."], language: "en")
+            == "It rained. Then it stopped for good...")
     }
 
     @Test func combiningWithoutWordsUsesTheLongerText() {

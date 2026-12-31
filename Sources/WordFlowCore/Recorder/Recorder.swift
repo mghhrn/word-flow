@@ -6,6 +6,8 @@ import Synchronization
 public protocol AudioRecording: Sendable {
     /// Turns the microphone on. `device` is a microphone's UID, or nil for the system's choice.
     func start(device: String?) async throws
+    /// The audio up to now as 16 kHz mono, while the recording goes on.
+    func soFar() async -> [Float]
     /// Turns the microphone off and returns the audio as 16 kHz mono.
     func stop() async -> [Float]
     /// Turns the microphone off and throws the audio away.
@@ -38,7 +40,7 @@ public actor Recorder: AudioRecording {
     private var rate = 0.0
     private var preferred: String?
     private var watch: AudioObjectPropertyListenerBlock?
-    /// Finished parts of this recording: a new one begins when the microphone changes.
+    /// The parts of this recording: a new one begins when the microphone changes.
     private var segments: [Segment] = []
 
     public init() {}
@@ -52,10 +54,27 @@ public actor Recorder: AudioRecording {
         try startDevice()
     }
 
+    public func soFar() -> [Float] {
+        collect()
+        return resampled()
+    }
+
     public func stop() -> [Float] {
         stopDevice()
         defer { segments = [] }
-        return segments.flatMap { Self.resample($0.samples, from: $0.rate) }
+        return resampled()
+    }
+
+    private func resampled() -> [Float] { segments.flatMap { Self.resample($0.samples, from: $0.rate) } }
+
+    /// Moves what has arrived into the current segment, so Core Audio's thread never has to copy it.
+    private func collect() {
+        guard !segments.isEmpty else { return }
+        let samples = capture.withLock { capture in
+            defer { capture.samples = [] }
+            return capture.samples
+        }
+        segments[segments.count - 1].samples += samples
     }
 
     public func cancel() {
@@ -90,6 +109,7 @@ public actor Recorder: AudioRecording {
         self.device = device
         ioProc = proc
         rate = format.mSampleRate
+        segments.append(Segment(samples: [], rate: rate))
 
         let watch: AudioObjectPropertyListenerBlock = { [weak self] _, _ in
             guard let self else { return }
@@ -109,11 +129,8 @@ public actor Recorder: AudioRecording {
         self.device = nil
         self.ioProc = nil
         watch = nil
-        let samples = capture.withLock { capture in
-            defer { capture = Capture() }
-            return capture.samples
-        }
-        if !samples.isEmpty { segments.append(Segment(samples: samples, rate: rate)) }
+        collect()
+        capture.withLock { $0 = Capture() }
     }
 
     /// The microphone was unplugged or changed format: keep what was heard and go on with whatever is available now.

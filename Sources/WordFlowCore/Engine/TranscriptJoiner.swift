@@ -34,6 +34,15 @@ enum TranscriptJoiner {
         }
     }
 
+    /// Passages meet at a longer pause, where the engine may have written "..." although a new sentence follows.
+    static func joinPassages(_ passages: [String], language: String) -> String {
+        join(passages.enumerated().map { i, passage in
+            guard passage.hasSuffix("..."), i + 1 < passages.count else { return passage }
+            let next = passages[i + 1].first
+            return withoutHesitation(passage) + (next?.isUppercase == true ? "." : "")
+        }, language: language)
+    }
+
     /// The whole recording has the better sentences, the pieces have every word. Takes the whole recording's
     /// text and puts back the words that only the pieces have.
     static func combine(pieces: String, whole: String, language: String) -> String {

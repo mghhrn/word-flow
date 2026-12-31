@@ -73,6 +73,9 @@ public final class DictationController {
     private let inserter: any TextInserting
     private let surroundings: Surroundings
     private var current: DictationPlan?
+    /// Works on the recording while it goes on, so that less is left to do at the end. Nothing of it is shown.
+    private var draft = Draft()
+    private var workingAhead: Task<Void, Never>?
     private var modelToLoad: SpeechModel?
     private var lastEngineWork: Task<Void, Never>?
     private var lastInsertion: Task<Void, Never>?
@@ -119,9 +122,33 @@ public final class DictationController {
         do {
             try await recorder.start(device: plan.microphone)
             Self.timing.info("microphone on after \(Self.milliseconds(since: pressed)) ms")
+            workAhead(plan)
         } catch {
             endRecording()
             onNotice(error as? RecorderError == .noMicrophone ? .noMicrophone : .microphoneFailed)
+        }
+    }
+
+    private func workAhead(_ plan: DictationPlan) {
+        let draft = Draft()
+        self.draft = draft
+        workingAhead = Task { [recorder, engine] in
+            while true {
+                try? await Task.sleep(for: .milliseconds(400))
+                guard !Task.isCancelled else { return }
+                let samples = await recorder.soFar()
+                var didSomething = true
+                while didSomething, !Task.isCancelled {
+                    didSomething = false
+                    // In line with the other engine work. Errors will show again when the dictation is finished.
+                    await enqueue {
+                        try await engine.load(plan.model)
+                    } then: {
+                        didSomething = (try? await engine.workAhead(
+                            samples, language: plan.language, words: plan.words, draft: draft)) ?? false
+                    } failed: { _ in }.value
+                }
+            }
         }
     }
 
@@ -136,15 +163,17 @@ public final class DictationController {
         let released = ContinuousClock.now
         unfinished += 1
         isRecording = false
+        workingAhead?.cancel()
         let samples = await recorder.stop()
 
         let engine = engine
+        let draft = draft
         var text: String?
         let previousInsertion = lastInsertion
         let recognition = enqueue {
             try await engine.load(plan.model)
         } then: {
-            text = try await engine.transcribe(samples, language: plan.language, words: plan.words)
+            text = try await engine.transcribe(samples, language: plan.language, words: plan.words, draft: draft)
         } failed: {
             $0.surroundings.modelFailed(plan.model)
         }
@@ -162,6 +191,8 @@ public final class DictationController {
     }
 
     private func endRecording() {
+        workingAhead?.cancel()
+        workingAhead = nil
         isRecording = false
         current = nil
         if let model = modelToLoad {

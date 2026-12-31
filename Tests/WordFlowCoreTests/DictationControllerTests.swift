@@ -12,6 +12,7 @@ private final class FakeRecorder: AudioRecording {
         log.withLock { $0.append("start") }
         if let failure { throw failure }
     }
+    func soFar() async -> [Float] { [] }
     func stop() async -> [Float] { log.withLock { $0.append("stop"); return [Float($0.count)] } }
     func cancel() async { log.withLock { $0.append("cancel") } }
 }
@@ -20,13 +21,18 @@ private final class FakeRecorder: AudioRecording {
 private actor FakeEngine: SpeechEngine {
     var answers: [(String, Duration)]
     var loads: [String] = []
+    var steps = 0
     var broken: Set<String> = []
     init(_ answers: [(String, Duration)], broken: Set<String> = []) { self.answers = answers; self.broken = broken }
     func load(_ model: SpeechModel) async throws {
         if broken.contains(model.id) { throw EngineError.badModel("test") }
         if loads.last != model.id { loads.append(model.id) }
     }
-    func transcribe(_ samples: [Float], language: String, words: [String]) async throws -> String {
+    func workAhead(_ samples: [Float], language: String, words: [String], draft: Draft) async throws -> Bool {
+        steps += 1
+        return steps % 3 != 0
+    }
+    func transcribe(_ samples: [Float], language: String, words: [String], draft: Draft) async throws -> String {
         let (text, delay) = answers.removeFirst()
         try await Task.sleep(for: delay)
         return "\(text)/\(language)/\(loads.last ?? "-")"
@@ -96,6 +102,20 @@ struct DictationControllerTests {
         try await settle(c)
         #expect(world.inserter.inserted == ["one/en/a", "two/fa/b"])
         #expect(await engine.loads == ["a", "b"])
+    }
+
+    @Test func worksAheadOnlyWhileRecording() async throws {
+        let engine = FakeEngine([("one", .zero)])
+        let c = controller(.init(), engine)
+        await c.handle(.start)
+        for _ in 0..<400 where await engine.steps < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(await engine.steps >= 3)
+        await c.handle(.finish)
+        try await settle(c)
+        let steps = await engine.steps
+        try await Task.sleep(for: .milliseconds(600))
+        #expect(await engine.steps == steps)
+        #expect(world.inserter.inserted == ["one/en/a"])
     }
 
     @Test func cancelInsertsNothing() async throws {

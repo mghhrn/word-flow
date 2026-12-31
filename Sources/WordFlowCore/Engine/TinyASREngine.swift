@@ -46,7 +46,24 @@ public actor TinyASREngine: SpeechEngine {
         loaded = model
     }
 
-    public func transcribe(_ samples: [Float], language: String, words: [String]) throws -> String {
+    public func workAhead(_ samples: [Float], language: String, words: [String], draft: Draft) throws -> Bool {
+        guard handle != nil, mode == .checked else { return false }
+        let context = words.joined(separator: " ")
+        let pieces = PauseSplitter.pieces(samples)
+        let isLastClosed = PauseSplitter.isLastClosed(pieces, of: samples)
+        for range in isLastClosed ? pieces[...] : pieces.dropLast() where draft.text(.piece, range) == nil {
+            _ = try piece(range, samples, language, context, draft)
+            return true
+        }
+        for passage in PauseSplitter.passages(pieces, isLastClosed: isLastClosed)
+        where passage.isClosed && passage.pieces.count > 1 && draft.text(.passage, passage.range) == nil {
+            _ = try self.passage(passage.range, isLast: false, samples, language, context, draft)
+            return true
+        }
+        return false
+    }
+
+    public func transcribe(_ samples: [Float], language: String, words: [String], draft: Draft) throws -> String {
         guard handle != nil else { throw EngineError.recognition("No model is loaded") }
         let context = words.joined(separator: " ")
         switch mode {
@@ -55,14 +72,20 @@ public actor TinyASREngine: SpeechEngine {
         case .session:
             return TranscriptJoiner.text(try recognizeLive(samples, language, context), language: language)
         case .split:
-            return TranscriptJoiner.join(try pieces(samples, language, context), language: language)
+            let pieces = try PauseSplitter.pieces(samples).map { try piece($0, samples, language, context, draft) }
+            return TranscriptJoiner.join(pieces, language: language)
         case .checked:
-            let pieces = try pieces(samples, language, context)
-            let joined = TranscriptJoiner.join(pieces, language: language)
-            guard pieces.count > 1 else { return joined }
-            // Pieces lose no words but end a sentence at every pause. The whole recording has better
-            // punctuation but can lose the speech after a pause.
-            return TranscriptJoiner.combine(pieces: joined, whole: try whole(samples, language, context), language: language)
+            let passages = PauseSplitter.passages(PauseSplitter.pieces(samples), isLastClosed: true)
+            return TranscriptJoiner.joinPassages(try passages.enumerated().map { i, passage in
+                let pieces = try passage.pieces.map { try piece($0, samples, language, context, draft) }
+                let joined = TranscriptJoiner.join(pieces, language: language)
+                guard pieces.count > 1 else { return joined }
+                // Pieces lose no words but end a sentence at every pause. A whole passage has better
+                // punctuation but can lose the speech after a pause.
+                let isLast = i == passages.count - 1
+                let whole = try self.passage(passage.range, isLast: isLast, samples, language, context, draft)
+                return TranscriptJoiner.combine(pieces: joined, whole: whole, language: language)
+            }, language: language)
         }
     }
 
@@ -70,14 +93,28 @@ public actor TinyASREngine: SpeechEngine {
         TranscriptJoiner.text(try recognize(Self.leadIn + samples, language, context, beam: 0), language: language)
     }
 
-    private func pieces(_ samples: [Float], _ language: String, _ context: String) throws -> [String] {
-        try PauseSplitter.pieces(samples).map { range in
-            let piece = Self.leadIn + samples[range]
-            var found = try recognize(piece, language, context, beam: 0)
-            // The wider search sometimes returns nothing where the simple one hears the words.
-            if found.isEmpty { found = try recognize(piece, language, context, beam: 1) }
-            return TranscriptJoiner.text(found, language: language)
-        }
+    private func passage(
+        _ range: Range<Int>, isLast: Bool, _ samples: [Float], _ language: String, _ context: String, _ draft: Draft
+    ) throws -> String {
+        if let text = draft.text(.passage, range) { return text }
+        // The engine hears a little better with the quiet before and after the speech left in.
+        let quiet = PauseSplitter.sampleRate
+        let start = range.lowerBound <= 2 * quiet ? 0 : range.lowerBound
+        let end = isLast ? min(samples.count, range.upperBound + quiet) : range.upperBound
+        let text = try whole(Array(samples[start..<end]), language, context)
+        draft.note(.passage, range, text)
+        return text
+    }
+
+    private func piece(_ range: Range<Int>, _ samples: [Float], _ language: String, _ context: String, _ draft: Draft) throws -> String {
+        if let text = draft.text(.piece, range) { return text }
+        let piece = Self.leadIn + samples[range]
+        var found = try recognize(piece, language, context, beam: 0)
+        // The wider search sometimes returns nothing where the simple one hears the words.
+        if found.isEmpty { found = try recognize(piece, language, context, beam: 1) }
+        let text = TranscriptJoiner.text(found, language: language)
+        draft.note(.piece, range, text)
+        return text
     }
 
     /// Speech right at the start can be missed without a little silence before it.

@@ -3,6 +3,7 @@
 //   wordflow-dev record                 record the test clips into recordings/
 //   wordflow-dev compare [folder]       words lost by each way of feeding the engine
 //   wordflow-dev bench [file.wav]       time per recognition, 4 threads against 8
+//   wordflow-dev ahead [folder]         time left at the end when working ahead
 //   wordflow-dev transcribe file.wav [language] [model.tzf] [words...]
 //   wordflow-dev install pack folder    downloads a pack for real and loads it
 import AVFAudio
@@ -153,6 +154,34 @@ func bench(_ file: URL) async throws {
     }
 }
 
+/// Plays each clip to the engine as if it were being spoken, then times what is left at the end.
+func ahead(_ folder: URL) async throws {
+    let engine = TinyASREngine(vad: vad)
+    try await engine.load(english)
+    let recordings = try clips(in: folder).map { ($0.lastPathComponent, try readWav($0)) }
+    let clock = ContinuousClock()
+    for (name, samples) in recordings + [("all in one", recordings.flatMap(\.1))] {
+        let draft = Draft()
+        var ahead = Duration.zero, longestStep = Duration.zero
+        for end in stride(from: 6400, to: samples.count, by: 6400) {
+            var more = true
+            while more {
+                let step = try await clock.measure {
+                    more = try await engine.workAhead(Array(samples[..<end]), language: "en", words: [], draft: draft)
+                }
+                ahead += step
+                longestStep = max(longestStep, step)
+            }
+        }
+        var plain = "", early = ""
+        let left = try await clock.measure { early = try await engine.transcribe(samples, language: "en", words: [], draft: draft) }
+        let all = try await clock.measure { plain = try await engine.transcribe(samples, language: "en", words: []) }
+        let ms = { (d: Duration) in Int(d / .milliseconds(1)) }
+        print("\(name)  \(String(format: "%.1f", Double(samples.count) / 16_000)) s: at the end \(ms(left)) ms instead of \(ms(all)), longest step \(ms(longestStep)), all steps \(ms(ahead))  \(plain == early ? "same text" : "DIFFERENT\n  plain \(plain)\n  early \(early)")")
+        if name == "all in one" { print(early) }
+    }
+}
+
 func install(_ id: String, into folder: URL) async throws {
     guard let pack = Catalogue.shared.packs.first(where: { $0.id == id }) else { return print("No such pack") }
     let installer = PackInstaller(folder: folder)
@@ -173,6 +202,7 @@ switch arguments.first {
 case "record": try await record()
 case "compare": try await compare(URL(filePath: arguments.count > 1 ? arguments[1] : "recordings"))
 case "bench": try await bench(URL(filePath: arguments.count > 1 ? arguments[1] : "recordings/02.wav"))
+case "ahead": try await ahead(URL(filePath: arguments.count > 1 ? arguments[1] : "recordings"))
 case "transcribe" where arguments.count > 1:
     let language = arguments.count > 2 ? arguments[2] : "en"
     let model = arguments.count > 3 ? SpeechModel(id: "custom", file: URL(filePath: arguments[3]), codes: [language]) : english
@@ -180,5 +210,5 @@ case "transcribe" where arguments.count > 1:
     try await engine.load(model)
     print(try await engine.transcribe(readWav(URL(filePath: arguments[1])), language: language, words: Array(arguments.dropFirst(4))))
 case "install" where arguments.count > 2: try await install(arguments[1], into: URL(filePath: arguments[2]))
-default: print("usage: wordflow-dev record | compare [folder] | bench [file.wav] | transcribe file.wav [language] [model.tzf] | install pack folder")
+default: print("usage: wordflow-dev record | compare [folder] | bench [file.wav] | ahead [folder] | transcribe file.wav [language] [model.tzf] | install pack folder")
 }
