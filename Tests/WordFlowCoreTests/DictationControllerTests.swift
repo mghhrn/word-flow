@@ -34,6 +34,7 @@ private actor FakeEngine: SpeechEngine {
 }
 
 @MainActor private final class FakeInserter: TextInserting {
+    var delivered: ContinuousClock.Instant?
     var inserted: [String] = []
     var result = InsertionResult.inserted
     func insert(_ text: String, language: String, method: InsertionMethod) async -> InsertionResult {

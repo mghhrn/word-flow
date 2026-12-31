@@ -15,6 +15,8 @@ public enum InsertionResult: Sendable, Equatable {
 
 @MainActor
 public protocol TextInserting: AnyObject {
+    /// When the app took the last inserted text, to measure how long the user waited.
+    var delivered: ContinuousClock.Instant? { get }
     func insert(_ text: String, language: String, method: InsertionMethod) async -> InsertionResult
 }
 
@@ -22,6 +24,7 @@ public protocol TextInserting: AnyObject {
 @MainActor
 public final class TextInserter: TextInserting {
     private let pasteboard: NSPasteboard
+    public private(set) var delivered: ContinuousClock.Instant?
     /// The app that received the last text, until the user types something themselves.
     private var continuing: pid_t?
     /// Called after an insertion, to learn about the user's next key press through `userTyped`.
@@ -38,13 +41,16 @@ public final class TextInserter: TextInserting {
         let follows = app != nil && app == continuing
         let text = Spacing.needsSpace(before: before, continuing: follows, text: text, language: language) ? " " + text : text
 
+        delivered = nil
         let result: InsertionResult
         if method == .paste, let loan = ClipboardLoan(text, on: pasteboard) {
             Keystrokes.paste()
             result = await loan.waitUntilRead() ? .inserted : .ignored
+            delivered = loan.firstRead
             loan.giveBack()
         } else {
             await Keystrokes.type(text)
+            delivered = .now
             result = .inserted
         }
         if result == .inserted {

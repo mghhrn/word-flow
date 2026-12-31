@@ -154,7 +154,7 @@ public final class DictationController {
             if let text {
                 let seconds = Double(samples.count) / 16_000
                 Self.timing.info("\(seconds, format: .fixed(precision: 1)) s of speech ready after \(Self.milliseconds(since: released)) ms")
-                await self.insert(text, plan)
+                await self.insert(text, plan, released: released)
             }
             unfinished -= 1
         }
@@ -170,13 +170,16 @@ public final class DictationController {
         }
     }
 
-    private func insert(_ text: String, _ plan: DictationPlan) async {
+    private func insert(_ text: String, _ plan: DictationPlan, released: ContinuousClock.Instant) async {
         guard !text.isEmpty else { return onNotice(.noSpeech) }
         lastTranscript = text
         let method = surroundings.method()
         guard method != .off else { return onNotice(.notInserted) }
         switch await inserter.insert(text, language: plan.language, method: method) {
-        case .inserted: break
+        case .inserted:
+            if let delivered = inserter.delivered {
+                Self.timing.info("text taken by the app after \((delivered - released) / .milliseconds(1), format: .fixed(precision: 0)) ms")
+            }
         case .secure: onNotice(.secure)
         case .ignored: onNotice(.notInserted)
         }

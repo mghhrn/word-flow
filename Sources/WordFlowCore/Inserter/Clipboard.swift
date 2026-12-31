@@ -36,13 +36,15 @@ struct ClipboardSnapshot {
 /// Hands the text over when an app asks for it, and remembers when that was. AppKit may ask on any thread.
 private final class TextOffer: NSObject, NSPasteboardItemDataProvider, Sendable {
     private let text: String
-    private let lastReadState = Mutex<ContinuousClock.Instant?>(nil)
-    var lastRead: ContinuousClock.Instant? { lastReadState.withLock { $0 } }
+    private let reads = Mutex<(first: ContinuousClock.Instant, last: ContinuousClock.Instant)?>(nil)
+    var firstRead: ContinuousClock.Instant? { reads.withLock { $0?.first } }
+    var lastRead: ContinuousClock.Instant? { reads.withLock { $0?.last } }
 
     init(_ text: String) { self.text = text }
 
     func pasteboard(_ pasteboard: NSPasteboard?, item: NSPasteboardItem, provideDataForType type: NSPasteboard.PasteboardType) {
-        lastReadState.withLock { $0 = .now }
+        let now = ContinuousClock.now
+        reads.withLock { $0 = ($0?.first ?? now, now) }
         item.setString(text, forType: type)
     }
 }
@@ -54,6 +56,8 @@ final class ClipboardLoan {
     private let snapshot: ClipboardSnapshot
     private let offer: TextOffer
     private let changeCount: Int
+    /// When the text was first taken.
+    var firstRead: ContinuousClock.Instant? { offer.firstRead }
 
     init?(_ text: String, on pasteboard: NSPasteboard) {
         guard let snapshot = ClipboardSnapshot(pasteboard) else { return nil }
