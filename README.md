@@ -24,6 +24,8 @@ On Windows or Linux? [Download it here](https://github.com/mghhrn/word-flow-linu
 - **94 languages and variants.** English is built in. Download others when you need them, 30 to 40 MB each, and switch with a shortcut.
 - **Out of the way.** It lives in the menu bar and listens only while you hold the key.
 
+For the story behind it, read [How I built a free Wispr Flow alternative in two days](https://notesbymahdi.com/blog/building-word-flow/).
+
 ## How to use it
 
 1. Click where you want to type.
