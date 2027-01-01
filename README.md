@@ -12,7 +12,7 @@ Private dictation for the Mac, in almost any app. Your voice and text never leav
 
 macOS 26 or later · Apple Silicon · Free and open source
 
-On Windows or Linux? See [Word Flow for Linux and Windows](https://github.com/mghhrn/word-flow-linux-windows). The Linux version is still in early development.
+On Windows or Linux? [Download it here](https://github.com/mghhrn/word-flow-linux-windows/releases/latest), or see [its own repository](https://github.com/mghhrn/word-flow-linux-windows).
 
 </div>
 
